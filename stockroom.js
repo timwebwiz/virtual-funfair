@@ -1,6 +1,7 @@
 // Pushable / liftable crates, a delivery pad puzzle, and staff who tidy stray crates.
 // Server-authoritative; strength decides what a player can move. Staff can lift anything.
 import { blockedPoint } from './nav.js';
+import { inPool } from './public/activities.js';
 
 const START = [
   { x: 8, z: 22, w: 8 }, { x: 12, z: 24, w: 8 }, { x: -10, z: 26, w: 20 },
@@ -23,7 +24,7 @@ export class Crates {
     if (!c || c.by != null || ![x, z].every(Number.isFinite)) return null;
     if (Math.abs(x) > LIM || Math.abs(z) > LIM) return null;
     if (Math.hypot(p.x - c.x, p.z - c.z) > 3 || Math.hypot(x - c.x, z - c.z) > 2) return null;
-    if (blockedPoint(x, z, 0.6)) return null;
+    if (blockedPoint(x, z, 0.6) || inPool({ x, z })) return null;
     c.x = x; c.z = z; c.idle = 0; c.last = p.id; c.padT = Date.now();
     return c;
   }
@@ -48,7 +49,7 @@ export class Crates {
     const fx = Math.sin(p.ry || 0), fz = Math.cos(p.ry || 0);
     for (const d of [0.9, 0.5, 0]) {
       const x = p.x + fx * d, z = p.z + fz * d;
-      if (!blockedPoint(x, z, 0.6)) { c.x = x; c.z = z; return c; }
+      if (!blockedPoint(x, z, 0.6) && !inPool({ x, z })) { c.x = x; c.z = z; return c; }
     }
     c.x = p.x; c.z = p.z;
     return c;

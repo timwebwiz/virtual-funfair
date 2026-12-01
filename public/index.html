@@ -28,6 +28,10 @@
  #acts{position:fixed;bottom:20px;left:12px;display:none;gap:8px;flex-wrap:wrap;max-width:190px}
  #acts button{width:56px;height:56px;border-radius:50%;font-size:22px;padding:0;opacity:.85;touch-action:manipulation}
  #nub{position:absolute;width:50px;height:50px;border-radius:50%;background:#fff8;left:35px;top:35px}
+ #activities{position:fixed;right:8px;top:110px;z-index:4}
+ #activityPanel,#challenge{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:#1b1f3a;padding:16px;border-radius:12px;max-width:90vw;max-height:85vh;overflow:auto;text-align:center}
+ #activityPanel button{padding:7px;margin:3px}
+ #challenge meter{width:200px}
 </style></head><body>
 <div id="ui"><div class="card">
  <h1>🎡 Virtual Funfair</h1>
@@ -39,10 +43,20 @@
  <br><button id="custBtn">🎨 Customize avatar</button><br><button id="go">Enter the Funfair</button>
  <p id="msg" style="font-size:12px"></p>
 </div></div>
-<div id="custom"><div class="panel"><div><canvas id="preview" width="220" height="300"></canvas><p style="font-size:12px;margin:6px 0">Yellow bar = 175 cm. Set your real height and build so your avatar matches you.</p></div><div><div id="fields"></div><button id="randomize">🎲 Random</button><button id="custDone">Done</button></div></div></div>
-<div id="hud">WASD / arrows / joystick: move · E: shout (attracts security) · F: faint · H: injured · C: severe emergency (medic + ambulance) · R: call maintenance · L: drop litter · M: edit avatar · Shift: sprint · Space: jump · G: lift/drop crate (walk into crates to push) · 1-0/X: emotes · drag: rotate camera</div>
+<div id="custom"><div class="panel"><div><canvas id="preview" width="220" height="300"></canvas><p style="font-size:12px;margin:6px 0">Yellow bar = 175 cm. Height and build adjust the stylized avatar.</p></div><div><div id="fields"></div><button id="randomize">🎲 Random</button><button id="custDone">Done</button></div></div></div>
+<div id="hud">WASD / arrows / joystick: move · E: shout (attracts security) · F: faint · H: injured · C: severe emergency (medic + ambulance) · R: call maintenance · L: drop litter · M: edit avatar · Shift: sprint · Space: jump · G: lift/drop crate (walk into crates to push) · 1-0/X: emotes · Q: shake head · K: fist · drag: rotate camera</div>
 <input id="chat" placeholder="Say something + Enter" maxlength="120">
 <div id="park">🧹 Cleanliness <b id="cl">100</b>% · <span id="rd">Rides: all running</span></div>
+<button id="activities" style="display:none">Activities</button>
+<div id="activityPanel" role="dialog" aria-label="Activities">
+ <strong>Activities</strong><p>Rest anywhere. Visit the marked facilities and ride entrances for other activities.</p>
+ <div><button data-activity="sit">Sit</button><button data-activity="lie">Lie down</button><button data-activity="sleep">Sleep</button><button data-activity="kneel">Kneel</button><button data-activity="crawl">Crawl</button><button data-activity="climb">Climb frame</button><button data-activity="stop">Stand / cancel / leave ride</button></div>
+ <div><button data-activity="eat">Eat</button><button data-activity="drink">Drink</button><button data-activity="restroom">Restroom</button></div>
+ <div><button data-activity="game">Target game</button><button data-activity="sport">Ball game</button></div>
+ <div><button data-activity="wheel">Ferris wheel</button><button data-activity="carousel">Carousel</button></div>
+ <button id="closeActivities">Close</button>
+</div>
+<div id="challenge" role="dialog" aria-label="Timing game"><p id="challengeText"></p><meter id="aimMeter" min="0" max="1" value="0"></meter><p>Press when the meter is near full.</p><button id="shoot">Shoot</button><button id="cancelChallenge">Cancel</button></div>
 <div id="radio"><b>📻 Security radio</b></div>
 <div id="acts"><button id="bShout" aria-label="Shout">📢</button><button id="bFaint" aria-label="Faint">😵</button><button id="bHurt" aria-label="Hurt">🩹</button><button id="bCrit" aria-label="Severe emergency">🚑</button><button id="bMaint" aria-label="Call maintenance">🧰</button><button id="bLitter" aria-label="Drop litter">🗑️</button><button id="bJump" aria-label="Jump">⤴️</button><button id="bGrab" aria-label="Lift or drop crate">📦</button><button id="bEdit" aria-label="Edit avatar">🎨</button></div>
 <div id="joy"><div id="nub"></div></div>

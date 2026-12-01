@@ -1,4 +1,5 @@
 // Grid navigation: static obstacles (rides, booths, stations, hospital) + A* with line-of-sight smoothing.
+import { POOL } from './public/activities.js';
 const MIN = -80, N = 160; // 1 m cells covering -80..80
 
 const rect = (x, z, ht, hr, ang) => ({ x, z, ht, hr, tx: -Math.sin(ang), tz: Math.cos(ang), rx: Math.cos(ang), rz: Math.sin(ang) });
@@ -32,7 +33,10 @@ export const blockedPoint = (x, z, m) => OBSTACLES.some(o => hit(o, x, z, m));
 const grids = {};
 const grid = margin => grids[margin] || (grids[margin] = (() => {
   const g = new Uint8Array(N * N);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) g[j * N + i] = blockedPoint(MIN + i + 0.5, MIN + j + 0.5, margin) ? 1 : 0;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = MIN + i + 0.5, z = MIN + j + 0.5;
+    g[j * N + i] = blockedPoint(x, z, margin) || Math.hypot(x - POOL.x, z - POOL.z) < POOL.radius + margin ? 1 : 0;
+  }
   return g;
 })());
 const cell = v => Math.max(0, Math.min(N - 1, Math.floor(v - MIN)));

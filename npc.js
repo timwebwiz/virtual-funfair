@@ -42,6 +42,7 @@ export class World {
     this.players = players; this.emit = emit; // emit(msg) broadcasts to everyone
     this.npcs = []; this.nextId = 1000; this.crates = new Crates();
     this.weather = 'clear'; this.weatherT = 45; this.clock = 9 * 60; // minutes
+    this.rideAngles = [0, 0];
     this.alert = 0; this.incidents = []; // {x,z,by,t}
     this.spawn('security', 'supervisor'); this.spawn('security', 'guard'); this.spawn('security', 'guard'); this.spawn('security', 'guard');
     this.spawn('security', 'patrol'); this.spawn('security', 'patrol');
@@ -102,6 +103,15 @@ export class World {
     return best;
   }
   addIncident(i) { this.incidents.push({ units: [], t: 20, ...i }); }
+
+  beckon(p) {
+    const n = this.npcs.filter(n => n.role === 'visitor' && !n.down && ['idle', 'walk'].includes(n.state) && n.cool <= 0 && dist(n, p) > 3 && dist(n, p) < 12)
+      .sort((a, b) => dist(a, p) - dist(b, p))[0];
+    if (!n) return;
+    n.state = 'beckon'; n.beckonedBy = p.id; n.beckonRemaining = 15;
+    const d = dist(n, p);
+    this.goTo(n, p.x + (n.x - p.x) * 2.5 / d, p.z + (n.z - p.z) * 2.5 / d);
+  }
 
   // security team picks the nearest free officer(s) for each open incident
   dispatch() {
@@ -208,6 +218,8 @@ export class World {
       }
     }
     this.maintWorld(dt, visitors);
+    if (this.rides.wheel.state === 'ok') this.rideAngles[0] = (this.rideAngles[0] + dt * 0.15) % (Math.PI * 2);
+    if (this.rides.carousel.state === 'ok') this.rideAngles[1] = (this.rideAngles[1] + dt * 0.5) % (Math.PI * 2);
     // management resupplies stations
     this.supplyT -= dt;
     if (this.supplyT <= 0) { this.supplyT = 10; this.stations.forEach(st => { if (st.supplies < 12) st.supplies++; }); }
@@ -415,7 +427,7 @@ export class World {
       this.radio(n.name, `Person down near ${this.place(d.e.x, d.e.z)}. Medic needed!`);
     }
     for (const p of this.players.values()) {
-      if (p.down || dist(n, p) > range || (p.immune || 0) > Date.now()) continue;
+      if (p.down || p.ride || dist(n, p) > range || (p.immune || 0) > Date.now()) continue;
       const z = inZone(p);
       if (z && !this.incidents.some(i => i.kind === 'violation' && i.by === p.id)) {
         this.addIncident({ kind: 'violation', by: p.id, x: p.x, z: p.z, zone: z.name, t: Infinity });
@@ -427,6 +439,7 @@ export class World {
   handleIncident(n, inc, dt) {
     const p = inc.by ? this.players.get(inc.by) : null;
     if (inc.by && !p) { inc.t = 0; return; }
+    if (p && p.ride && inc.kind === 'violation') { p.warns = 0; inc.t = 0; return; }
     if (p) { inc.x = p.x; inc.z = p.z; }
     const primary = inc.units[0] === n;
     if (inc.kind === 'medical') {
@@ -449,7 +462,7 @@ export class World {
     n.state = 'watch'; this.face(n, inc);
     if (n.cool > 0) return;
     if (inc.kind === 'violation') {
-      if (!inZone(p)) { inc.t = 0; this.radio(n.name, `${p.name} has left the restricted area. Resolved.`); p.warns = 0; return; }
+      if (p.ride || !inZone(p)) { inc.t = 0; this.radio(n.name, `${p.name} has left the restricted area. Resolved.`); p.warns = 0; return; }
       p.warns = (p.warns || 0) + 1; n.cool = 4;
       if (p.warns >= 3) {
         p.x = 0; p.z = 26; p.warns = 0; p.immune = Date.now() + 15000; inc.t = 0;
@@ -515,6 +528,14 @@ export class World {
     }
     if (n.state === 'flee') { n.wait -= dt; if (n.wait <= 0 || n.arrived) { n.state = 'idle'; n.wait = 2; } return; }
     if (n.state === 'watch') n.state = 'idle';
+    if (n.state === 'beckon') {
+      const p = this.players.get(n.beckonedBy), d = p ? dist(n, p) : Infinity;
+      n.beckonRemaining -= dt;
+      if (!p || p.down || d > 15 || n.beckonRemaining <= 0) { n.state = 'idle'; n.wait = 2; delete n.beckonedBy; }
+      else if (d < 3 || n.arrived) { n.state = 'talk'; n.wait = 3; n.cool = 15; delete n.beckonedBy; this.face(n, p); this.speak(n, 'Hello!'); }
+      else this.goTo(n, p.x + (n.x - p.x) * 2.5 / d, p.z + (n.z - p.z) * 2.5 / d);
+      return;
+    }
 
     // greet nearby players
     for (const p of this.players.values()) {
@@ -541,8 +562,8 @@ export class World {
 
   snapshot() {
     return {
-      t: 'npcs', ...this.maintSnapshot(), w: this.weather, c: Math.round(this.clock), a: Math.round(this.alert * 10) / 10,
-      n: this.npcs.map(n => ({ id: n.id, x: +n.x.toFixed(2), z: +n.z.toFixed(2), r: +n.ry.toFixed(2), d: n.down ? 1 : 0, s: n.say, e: n.siren ? 1 : 0, m: n.state === 'walk' || n.state === 'drive' || (n.state === 'dump') || n.state === 'respond' || n.state === 'flee' || n.state === 'shelter' || n.state === 'haul' || n.state === 'fetch' ? 1 : 0, g: n.gest || '' }))
+      t: 'npcs', ...this.maintSnapshot(), angles: this.rideAngles, w: this.weather, c: Math.round(this.clock), a: Math.round(this.alert * 10) / 10,
+      n: this.npcs.map(n => ({ id: n.id, x: +n.x.toFixed(2), z: +n.z.toFixed(2), r: +n.ry.toFixed(2), d: n.down ? 1 : 0, s: n.say, e: n.siren ? 1 : 0, m: n.state === 'walk' || n.state === 'beckon' || n.state === 'drive' || (n.state === 'dump') || n.state === 'respond' || n.state === 'flee' || n.state === 'shelter' || n.state === 'haul' || n.state === 'fetch' ? 1 : 0, g: n.gest || '' }))
     };
   }
   roster() { return this.npcs.map(n => ({ id: n.id, role: n.role, name: n.name, look: n.look })); }

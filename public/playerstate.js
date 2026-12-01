@@ -24,11 +24,11 @@ export function statsFor(a) {
 export class Vitals {
   constructor() { this.stamina = 100; this.winded = false; this.stumble = 0; this.stumbleCool = 0; }
   // returns true when the player is allowed to sprint this frame
-  update(dt, { sprinting, moving, hurt }, stats) {
+  update(dt, { sprinting, moving, hurt, activity, staminaFactor = 1 }, stats) {
     const can = !this.winded && !hurt;
     const sp = sprinting && moving && can;
-    if (sp) this.stamina -= stats.drain * dt;
-    else this.stamina += stats.regen * (moving ? 0.5 : 1) * dt;
+    if (sp) this.stamina -= stats.drain * (2 - staminaFactor) * dt;
+    else this.stamina += stats.regen * (moving ? 0.5 : activity === 'sleep' ? 2 : activity === 'lie' ? 1.7 : activity === 'sit' ? 1.4 : 1) * staminaFactor * dt;
     this.stamina = clamp(this.stamina, 0, 100);
     if (this.stamina <= 0 && !this.winded) { this.winded = true; if (sprinting) this.trip(); }
     if (this.winded && this.stamina >= 25) this.winded = false;

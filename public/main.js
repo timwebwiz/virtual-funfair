@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { analyzePhoto, buildAvatar, defaultAvatar, animateAvatar, EMOTES } from './avatar.js';
+import { createEyeReflections } from './eye-reflections.js';
 import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat, effectiveMood, IDLE_EMOTE, balanceFor, stumbleRate, slopeSpeed, cognitiveLoad, focusState } from './playerstate.js';
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
 import { detectDevice, pollGamepad, QualityGovernor } from './device.js';
+import { Needs, FACILITIES, RIDES, POOL, LADDER, inPool, nearLadder, nearbyFacility, scoreTiming } from './activities.js';
 
 const dev = detectDevice();
 import { initCustomizer } from './customizer.js';
@@ -54,6 +56,7 @@ function start(name) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   document.body.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
+  const eyeReflections = createEyeReflections(renderer, scene);
   scene.background = new THREE.Color('#87ceeb');
   scene.fog = new THREE.Fog('#87ceeb', 40, 120);
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 300);
@@ -141,7 +144,7 @@ function start(name) {
   };
   const tagged = (g, text) => { const t = nameTag(text); t.position.y = (g.userData.top || 2) + 0.25; g.add(t); return t; };
   const makePlayer = p => {
-    const g = buildAvatar(p.avatar || defaultAvatar());
+    const g = buildAvatar(p.avatar || defaultAvatar(), eyeReflections.texture);
     tagged(g, p.name + stars(p.avatar && p.avatar.level)); g.position.set(p.x, 0, p.z);
     g.userData = { tx: p.x, tz: p.z, try: p.ry, moving: false, name: p.name };
     scene.add(g); others.set(p.id, g); return g;
@@ -160,6 +163,46 @@ function start(name) {
     g.position.set(st.x, 0, st.z); g.lookAt(0, 0, 0); scene.add(g);
   };
   const at = (o, x, y, z) => { o.position.set(x, y, z); return o; };
+  let sportBall = null, gameBall = null, shot = null;
+  for (const f of FACILITIES) {
+    const marker = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.1, 24), new THREE.MeshStandardMaterial({ color: f.color }));
+    marker.add(at(base, 0, 0.05, 0));
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2, 0.12), new THREE.MeshStandardMaterial({ color: '#dddddd' }));
+    marker.add(at(post, 0, 1, 0)); marker.add(at(nameTag(f.label), 0, 2.4, 0));
+    if (['food', 'drink', 'restroom'].includes(f.id)) {
+      const booth = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.8, 0.7), new THREE.MeshStandardMaterial({ color: f.color }));
+      marker.add(at(booth, 0, 0.95, -0.65));
+      const front = new THREE.Mesh(new THREE.BoxGeometry(0.7, f.id === 'restroom' ? 1.35 : 0.5, 0.04), new THREE.MeshStandardMaterial({ color: '#e8e5d8' }));
+      marker.add(at(front, 0, f.id === 'restroom' ? 0.75 : 1.3, -0.27));
+    }
+    if (f.id === 'game') {
+      const target = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 8, 24), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
+      marker.add(at(target, 0, 1.4, 0));
+      gameBall = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), new THREE.MeshStandardMaterial({ color: '#ffd23f' }));
+      marker.add(at(gameBall, 0.5, 0.3, 1.3));
+    }
+    if (f.id === 'sport') {
+      sportBall = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
+      marker.add(at(sportBall, 0.55, 0.3, 0.3));
+      for (const x of [-0.8, 0.8]) marker.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1), new THREE.MeshStandardMaterial({ color: '#ffffff' })), x, 0.5, -2.5));
+    }
+    marker.position.set(f.x, heightAt(f.x, f.z), f.z); scene.add(marker);
+  }
+  for (const ride of Object.values(RIDES)) {
+    const tag = nameTag(`${ride.label} entrance`);
+    tag.position.set(ride.x, heightAt(ride.x, ride.z) + 2.5, ride.z); scene.add(tag);
+  }
+  const pool = new THREE.Group();
+  pool.add(at(new THREE.Mesh(new THREE.CylinderGeometry(POOL.radius, POOL.radius, 0.12, 48), new THREE.MeshStandardMaterial({ color: '#b8d5d9' })), 0, 0.06, 0));
+  pool.add(at(new THREE.Mesh(new THREE.CylinderGeometry(POOL.radius - 0.2, POOL.radius - 0.2, 0.22, 48), new THREE.MeshStandardMaterial({ color: '#42a8c9', transparent: true, opacity: 0.75, roughness: 0.2 })), 0, 0.19, 0));
+  pool.add(at(nameTag('Swimming pool'), 0, 2.4, -POOL.radius));
+  pool.position.set(POOL.x, 0, POOL.z); scene.add(pool);
+  const ladder = new THREE.Group(), ladderMaterial = new THREE.MeshStandardMaterial({ color: '#bd6b34', roughness: 0.7 });
+  for (const x of [-0.5, 0.5]) ladder.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.12, LADDER.height + 0.4, 0.12), ladderMaterial), x, LADDER.height / 2, 0));
+  for (let y = 0.3; y < LADDER.height; y += 0.4) ladder.add(at(new THREE.Mesh(new THREE.BoxGeometry(1, 0.09, 0.12), ladderMaterial), 0, y, 0));
+  ladder.add(at(nameTag('Climbing frame'), 0, LADDER.height + 0.8, 0));
+  ladder.position.set(LADDER.x, 0, LADDER.z); scene.add(ladder);
   const hospital = new THREE.Group();
   hospital.add(Object.assign(at(new THREE.Mesh(new THREE.BoxGeometry(12, 8, 10), new THREE.MeshStandardMaterial({ color: '#eef3f7' })), 0, 4, 0), { castShadow: true }));
   hospital.add(at(new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.5, 10.6), new THREE.MeshStandardMaterial({ color: '#2a9d8f' })), 0, 8.2, 0));
@@ -220,7 +263,7 @@ function start(name) {
   };
   const addNpc = r => {
     if (npcs.has(r.id)) return;
-    const g = r.role === 'ambulance' ? buildAmbulance() : buildAvatar(r.look); const tg = nameTag(r.name); if (r.role === 'ambulance') tg.position.y = 3.4; g.add(tg); const b = bubble(); if (r.role === 'ambulance') b.position.y = 4; g.add(b);
+    const g = r.role === 'ambulance' ? buildAmbulance() : buildAvatar(r.look, eyeReflections.texture); const tg = nameTag(r.name); if (r.role === 'ambulance') tg.position.y = 3.4; g.add(tg); const b = bubble(); if (r.role === 'ambulance') b.position.y = 4; g.add(b);
     Object.assign(g.userData, { tx: 0, tz: 0, try: 0, moving: 0, role: r.role, siren: 0 });
     scene.add(g); npcs.set(r.id, { g, b, init: false });
   };
@@ -251,11 +294,11 @@ function start(name) {
   };
   let meDown = false, meHurt = false, lockUntil = 0;
 
-  let me = buildAvatar(avatar), meTag = tagged(me, name + stars(avatar.level)); me.position.set(0, 0, 8); scene.add(me);
+  let me = buildAvatar(avatar, eyeReflections.texture), meTag = tagged(me, name + stars(avatar.level)); me.position.set(0, 0, 8); scene.add(me);
   let vy = 0;
   const swapMe = () => { // rebuild own avatar after customization
     const pos = me.position.clone(), ry = me.rotation.y; scene.remove(me);
-    me = buildAvatar(avatar); meTag = tagged(me, name + stars(avatar.level)); me.position.copy(pos); me.rotation.y = ry; scene.add(me); setDown(me, meDown); reattach();
+    me = buildAvatar(avatar, eyeReflections.texture); meTag = tagged(me, name + stars(avatar.level)); me.position.copy(pos); me.rotation.y = ry; scene.add(me); setDown(me, meDown); reattach();
   };
   onAvatarChange = () => { swapMe(); if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'avatar', avatar })); };
 
@@ -276,30 +319,40 @@ function start(name) {
   const stats0 = () => statsFor(avatar);
   let stats = stats0();
   const vitals = new Vitals();
+  let savedNeeds = {};
+  try { savedNeeds = JSON.parse(localStorage.getItem('vf-needs') || '{}') || {}; } catch {}
+  const needs = new Needs(savedNeeds);
+  addEventListener('beforeunload', () => { try { localStorage.setItem('vf-needs', JSON.stringify(needs)); } catch {} });
+  let activity = '', activityUntil = 0, riding = null, rideSeat = 0, challenge = null, needsSave = 0;
   let meEmote = null, chatMood = null, chatMoodUntil = 0, lastInput = performance.now(), lastIdleEmote = performance.now(), lkS = 0, pushUntil = 0, pushF = 1, vitalsT = 0, xpSave = 0, wasWinded = false, lastCrateSent = 0;
   const greeted = new Map();
   const EMOTE_LEN = { dance: 6, cheer: 3.5, stretch: 3.5 };
   const emoteLen = e => EMOTE_LEN[e] || 2.5;
-  const doEmote = e => { if (meDown || !EMOTES[e]) return; meEmote = { e, at: performance.now() }; if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'emote', e })); };
+  const doEmote = e => { if (meDown || activity || !EMOTES[e]) return; meEmote = { e, at: performance.now() }; if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'emote', e })); };
   const emoteState = (o, now) => { if (!o) return {}; const et = (now - o.at) / 1000; return et < emoteLen(o.e) ? { emote: o.e, et } : {}; };
   const carryingId = () => { for (const m of crates.values()) if (m.userData.by === myId) return m; return null; };
-  const toggleCarry = () => { if (meDown || ws.readyState !== 1) return; ws.send(JSON.stringify({ t: carryingId() ? 'drop' : 'grab' })); };
+  const toggleCarry = () => { if (meDown || activity || riding || inPool(me.position) || ws.readyState !== 1) return; ws.send(JSON.stringify({ t: carryingId() ? 'drop' : 'grab' })); };
   if (dev.kind === 'touch') $('hud').textContent = 'Joystick: move · drag: look · 📦 button: lift/drop crates · 😀: emotes';
-  $('hud').insertAdjacentHTML('afterend', '<div id="vitals" style="position:fixed;bottom:8px;left:50%;transform:translateX(-50%);background:#000a;color:#fff;padding:4px 12px;border-radius:12px;font:13px sans-serif;z-index:3;white-space:nowrap"></div><div id="emotes" style="position:fixed;bottom:72px;right:12px;display:none;flex-wrap:wrap;gap:6px;max-width:260px;justify-content:flex-end;z-index:4"></div><button id="emoBtn" aria-label="Emotes" style="position:fixed;bottom:16px;right:12px;width:52px;height:52px;border-radius:50%;font-size:24px;padding:0;z-index:4">😀</button>');
+  $('hud').insertAdjacentHTML('afterend', '<div id="vitals" style="position:fixed;bottom:8px;left:50%;transform:translateX(-50%);background:#000a;color:#fff;padding:4px 12px;border-radius:12px;font:13px sans-serif;z-index:3;width:max-content;max-width:90vw;text-align:center"></div><div id="emotes" style="position:fixed;bottom:72px;right:12px;display:none;flex-wrap:wrap;gap:6px;max-width:260px;justify-content:flex-end;z-index:4"></div><button id="emoBtn" aria-label="Emotes" style="position:fixed;bottom:16px;right:12px;width:52px;height:52px;border-radius:50%;font-size:24px;padding:0;z-index:4">😀</button>');
   const bar = $('emotes');
-  Object.entries(EMOTES).forEach(([k, ic], i) => { const b = document.createElement('button'); b.textContent = ic; b.title = `${k}${i < 10 ? ' (' + ((i + 1) % 10) + ')' : ''}`; b.style.cssText = 'width:44px;height:44px;font-size:22px;padding:0;border-radius:50%'; b.onclick = () => doEmote(k); bar.appendChild(b); });
+  Object.entries(EMOTES).forEach(([k, ic], i) => { const b = document.createElement('button'), label = k.replace(/[A-Z]/g, c => ' ' + c.toLowerCase()); b.textContent = ic; b.title = `${label}${i < 10 ? ' (' + ((i + 1) % 10) + ')' : k === 'shakeHead' ? ' (Q)' : k === 'fist' ? ' (K)' : ''}`; b.setAttribute('aria-label', label); b.style.cssText = 'width:44px;height:44px;font-size:22px;padding:0;border-radius:50%'; b.onclick = () => doEmote(k); bar.appendChild(b); });
   $('emoBtn').onclick = () => { bar.style.display = bar.style.display === 'flex' ? 'none' : 'flex'; };
   const EMOTE_KEYS = Object.keys(EMOTES);
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}`);
   let myId = null;
   ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, avatar, dev: dev.kind }));
+  ws.onclose = () => {
+    if (riding) { const r = RIDES[riding]; riding = null; activity = ''; me.position.set(r.x, heightAt(r.x, r.z), r.z); vy = 0; }
+    $('hud').textContent = 'Disconnected from the park. Refresh to reconnect.';
+  };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.t === 'welcome') { myId = m.id; m.players.forEach(p => p.id !== myId && makePlayer(p)); obstacles = m.obstacles || []; collide(me.position); m.npcs.forEach(addNpc); (m.stations || []).forEach(buildStation); (m.crates || []).forEach(addCrate); if (m.pad) buildPad(m.pad); }
     else if (m.t === 'roster') m.npcs.forEach(addNpc);
     else if (m.t === 'npcs') {
       weather = m.w; clockMin = m.c; syncLitter(m.l || []); rideFault = m.r || [0, 0];
+      if (m.angles) { wheel.rotation.z = m.angles[0]; carousel.rotation.y = m.angles[1]; }
       $('cl').textContent = m.cl; { const names = ['ferris wheel', 'carousel'], f = rideFault.map((v, i) => v ? names[i] + (v === 2 ? ' (MAJOR FAULT)' : ' (closed)') : null).filter(Boolean); $('rd').textContent = f.length ? 'Closed: ' + f.join(', ') : 'Rides: all running'; $('rd').style.color = f.length ? '#ffb347' : ''; } $('hud').dataset.alert = m.a;
       const live = new Set();
       m.n.forEach(s => { const o = npcs.get(s.id); if (!o) return; live.add(s.id); const u = o.g.userData; if (!o.init) { o.g.position.set(s.x, 0, s.z); o.init = true; } Object.assign(u, { tx: s.x, tz: s.z, try: s.r, moving: s.m, siren: s.e }); if (s.g && s.g !== o.gest) o.emote = { e: s.g, at: performance.now() }; o.gest = s.g; setBubble(o.b, s.s); setDown(o.g, s.d); });
@@ -310,7 +363,12 @@ function start(name) {
     else if (m.t === 'hurt') { const og = others.get(m.id); if (og) og.userData.hurt = m.v; if (m.id === myId) { meHurt = m.v; $('hud').textContent = m.v ? 'You are injured.' : 'A medic treated your injury.'; } }
     else if (m.t === 'down') { if (m.id === myId) { meDown = m.v; setDown(me, m.v); if (!m.v) { meHurt = false; $('hud').textContent = 'A medic helped you up.'; }; } else { const g = others.get(m.id); if (g) setDown(g, m.v); } }
     else if (m.t === 'join') makePlayer(m.player);
-    else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
+    else if (m.t === 'ride') {
+      riding = m.ride;
+      if (riding) { rideSeat = m.seat; activity = 'ride'; meEmote = null; $('hud').textContent = `Riding the ${RIDES[riding].label}. Use Activities to leave.`; }
+      else { activity = ''; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
+    }
+    else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
     else if (m.t === 'move') { const g = others.get(m.id); if (g) Object.assign(g.userData, { tx: m.x, ty: m.y || 0, tz: m.z, try: m.ry, s: m.s }); }
     else if (m.t === 'emote') { const g = others.get(m.id); if (g) { g.userData.emote = { e: m.e, at: performance.now() }; const me2 = emoteState(meEmote, performance.now()); if (m.e === 'handshake' && me2.emote === 'handshake' && Math.hypot(g.position.x - me.position.x, g.position.z - me.position.z) < 3.5) $('hud').textContent = `🤝 You shook hands with ${g.userData.name}!`; } }
     else if (m.t === 'crate') { const c = crates.get(m.id); if (c && c.userData.by == null) { c.userData.x = m.x; c.userData.z = m.z; c.position.set(m.x, c.userData.sz / 2, m.z); } }
@@ -324,13 +382,61 @@ function start(name) {
   // ---------- Input ----------
   const keys = {};
   const act = a => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'act', a })); };
+  const cancelActivity = () => {
+    if (riding) { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ride', ride: null })); return; }
+    if (activity === 'climb') { me.position.y = heightAt(me.position.x, me.position.z); vy = 0; }
+    activity = ''; activityUntil = 0; challenge = null; $('challenge').style.display = 'none';
+  };
+  const startActivity = action => {
+    $('activityPanel').style.display = 'none';
+    if (action === 'stop') { cancelActivity(); return; }
+    if (meDown || riding || carryingId()) { $('hud').textContent = 'Stand up and put down any crate before starting an activity.'; return; }
+    if (inPool(me.position)) { $('hud').textContent = 'Leave the pool before starting another activity.'; return; }
+    if (me.position.y - heightAt(me.position.x, me.position.z) > 0.1) { $('hud').textContent = 'Land before starting an activity.'; return; }
+    if (action === 'climb' && (!nearLadder(me.position) || meHurt)) { $('hud').textContent = 'Approach the climbing frame without an injury to climb.'; return; }
+    if (action === 'wheel' || action === 'carousel') {
+      const r = RIDES[action], fault = rideFault[action === 'wheel' ? 0 : 1];
+      if (Math.hypot(me.position.x - r.x, me.position.z - r.z) > 3 || fault || ws.readyState !== 1) {
+        $('hud').textContent = `Approach the open ${r.label} entrance to ride.`; return;
+      }
+      cancelActivity(); ws.send(JSON.stringify({ t: 'ride', ride: action })); return;
+    }
+    const facility = { eat: 'food', drink: 'drink', restroom: 'restroom', game: 'game', sport: 'sport' }[action];
+    if (facility && !nearbyFacility(facility, me.position)) {
+      $('hud').textContent = `Visit the marked ${FACILITIES.find(f => f.id === facility).label} facility first.`; return;
+    }
+    cancelActivity(); activity = action; meEmote = null;
+    if (action === 'climb') { me.position.set(LADDER.x, 0, LADDER.z - 0.4); me.rotation.y = 0; vy = 0; }
+    if (facility && !['game', 'sport'].includes(action)) activityUntil = performance.now() + 4000;
+    if (action === 'game' || action === 'sport') {
+      challenge = { action, started: performance.now() };
+      $('challengeText').textContent = action === 'game' ? 'Target game' : 'Ball game';
+      $('challenge').style.display = 'block';
+    }
+    $('hud').textContent = action === 'restroom' ? 'Restroom in use.' : action === 'climb' ? 'Climb: W/up to ascend, S/down to descend; use Stand to leave.' : action === 'crawl' ? 'Crawl: move to crawl; use Stand to stop.' : `${action[0].toUpperCase() + action.slice(1)}: move to stop.`;
+  };
+  $('activities').style.display = 'block';
+  $('activities').onclick = () => { $('activityPanel').style.display = 'block'; };
+  $('closeActivities').onclick = () => { $('activityPanel').style.display = 'none'; };
+  $('activityPanel').querySelectorAll('[data-activity]').forEach(button => { button.onclick = () => startActivity(button.dataset.activity); });
+  $('cancelChallenge').onclick = cancelActivity;
+  $('shoot').onclick = () => {
+    if (!challenge) return;
+    const hit = scoreTiming((performance.now() - challenge.started) / 1000);
+    shot = { action: challenge.action, hit, at: performance.now() };
+    $('hud').textContent = hit ? 'Great shot! +10 XP.' : 'Missed! Try again.';
+    if (hit) xp += 10;
+    challenge = null; $('challenge').style.display = 'none'; activityUntil = performance.now() + 1500;
+  };
   addEventListener('keydown', e => {
-    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || $('custom').style.display === 'flex') return;
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || $('custom').style.display === 'flex' || $('activityPanel').style.display === 'block' || $('challenge').style.display === 'block') return;
     const k = e.key.toLowerCase(); keys[k] = true;
     if (k === 'm') openCustom();
     lastInput = performance.now();
     if (k === 'g') toggleCarry();
     if (k === 'x') $('emoBtn').click();
+    if (k === 'q') doEmote('shakeHead');
+    if (k === 'k') doEmote('fist');
     if (/^[0-9]$/.test(k) && EMOTE_KEYS[(+k + 9) % 10]) doEmote(EMOTE_KEYS[(+k + 9) % 10]);
     if (k === ' ') { e.preventDefault(); jump(); }
     if (k === 'e') shout();
@@ -340,7 +446,7 @@ function start(name) {
     if (k === 'r') callMaint();
     if (k === 'l') dropLitter();
   });
-  const jump = () => { if (me.position.y - heightAt(me.position.x, me.position.z) <= 0.001 && !meDown && !meHurt && !vitals.winded && vitals.stamina > 10) { vy = stats.jump * (carryingId() ? 0.7 : 1); vitals.stamina -= 8; } };
+  const jump = () => { if (!activity && !riding && !inPool(me.position) && me.position.y - heightAt(me.position.x, me.position.z) <= 0.001 && !meDown && !meHurt && !vitals.winded && vitals.stamina > 10) { vy = stats.jump * (carryingId() ? 0.7 : 1); vitals.stamina -= 8; } };
   const shout = () => { if (meDown) return; act('shout'); $('hud').textContent = 'You shouted! Security may come over.'; };
   const faint = () => { if (meDown) return; act('faint'); meDown = true; setDown(me, true); $('hud').textContent = 'You fainted. Wait for a medic.'; };
   const callMaint = () => { act('maint'); $('hud').textContent = 'You called maintenance. Help is on the way.'; };
@@ -376,34 +482,58 @@ function start(name) {
   if (dev.lowEnd) applyQuality(1);
 
   // ---------- Loop ----------
-  const clock = new THREE.Clock(); let sent = 0;
+  const clock = new THREE.Clock(); let sent = 0, lastEyeReflection = -Infinity;
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+    const breeze = (weather === 'rain' ? 2.8 : 1.2) * (0.8 + 0.2 * Math.sin(t * 0.7));
+    const hair = { dt, rain: weather === 'rain', windX: breeze, windZ: breeze * 0.35, obstacles, groundHeight: heightAt };
     let dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x;
     let dz = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0) + joy.y;
     const now = performance.now(), len = Math.hypot(dx, dz), moving = len > 0.05;
-    const frozen = meDown || now < lockUntil;
+    const frozen = meDown || now < lockUntil || !!riding;
     if (frozen) { dx = dz = 0; }
+    if (meDown && activity && !riding) cancelActivity();
+    if (activity === 'swim' && !inPool(me.position)) cancelActivity();
+    if (!activity && !frozen && !carryingId() && inPool(me.position)) { activity = 'swim'; meEmote = null; }
+    if (moving && activity && !riding && !['crawl', 'climb', 'swim'].includes(activity)) cancelActivity();
+    if (activityUntil && now >= activityUntil) {
+      needs.complete(activity);
+      $('hud').textContent = activity === 'restroom' ? 'Restroom visit complete.' : `${activity[0].toUpperCase() + activity.slice(1)} complete.`;
+      cancelActivity();
+    }
+    if (challenge) $('aimMeter').value = Math.abs(Math.sin((now - challenge.started) / 1000 * 3));
+    if (shot) {
+      const p = Math.min(1, (now - shot.at) / 1500);
+      if (shot.action === 'sport') sportBall.position.set(0.55 * (1 - p) + (shot.hit ? 0 : 1.6) * p, 0.3 + Math.sin(Math.PI * p) * 0.35, 0.3 - p * 2.8);
+      else gameBall.position.set(0.5 * (1 - p) + (shot.hit ? 0 : 0.8) * p, 0.3 + p * 1.1 + Math.sin(Math.PI * p) * 0.2, 1.3 * (1 - p));
+      if (p === 1) { sportBall.position.set(0.55, 0.3, 0.3); gameBall.position.set(0.5, 0.3, 1.3); shot = null; }
+    }
+    needs.update(dt, activity);
+    if ((needsSave += dt) >= 10) { needsSave = 0; try { localStorage.setItem('vf-needs', JSON.stringify(needs)); } catch {} }
     if (moving || dragging) lastInput = now;
     const idleFor = (now - lastInput) / 1000;
     const temp = feelTemp(clockMin, weather), carried = carryingId();
-    const wantSprint = !!keys.shift || len > 0.95;
-    const sprinting = vitals.update(dt, { sprinting: wantSprint, moving: moving && !frozen, hurt: meHurt }, { ...stats, drain: stats.drain * (temp === 'hot' ? 1.3 : 1) });
+    const wantSprint = !['crawl', 'climb', 'swim'].includes(activity) && (!!keys.shift || len > 0.95);
+    const sprinting = vitals.update(dt, { sprinting: wantSprint, moving: moving && !frozen, hurt: meHurt, activity, staminaFactor: needs.staminaFactor }, { ...stats, drain: stats.drain * (temp === 'hot' ? 1.3 : 1) });
     if (vitals.winded && !wasWinded) $('hud').textContent = 'You are out of breath. Rest a moment!';
     wasWinded = vitals.winded;
     pushF = now < pushUntil ? pushF : 1;
-    if (moving && !frozen) {
+    if (activity === 'climb' && !frozen) {
+      me.position.set(LADDER.x, THREE.MathUtils.clamp(me.position.y - dz * dt * 1.6, 0, LADDER.height), LADDER.z - 0.4);
+      me.rotation.y = 0; vy = 0; speedNow = 0; slopeNow = 0; mudNow = false;
+    } else if (moving && !frozen) {
       dx /= Math.max(len, 1); dz /= Math.max(len, 1);
       const c = Math.cos(camYaw), s = Math.sin(camYaw), wx = dx * c + dz * s, wz = -dx * s + dz * c; // camera-relative
       const load = carried ? Math.max(0.5, 1 - carried.userData.w / (stats.carryKg * 2.4)) : 1;
       const target0 = (meHurt ? 0.5 : 1) * stats.walk * (sprinting ? stats.sprintMul : 1) * Math.sqrt(Math.max(me.userData.top, 1.4) / 2) * Math.min(len, 1) * load * pushF * (vitals.stumble > 0 ? 0.4 : 1) * (vitals.winded ? 0.75 : 1);
       slopeNow = slopeAlong(me.position.x, me.position.z, wx, wz); mudNow = onMud(me.position.x, me.position.z);
-      const target = target0 * slopeSpeed(slopeNow) * (mudNow ? 0.55 : 1);
+      const target = target0 * slopeSpeed(slopeNow) * (mudNow ? 0.55 : 1) * (activity === 'crawl' ? 0.25 : activity === 'swim' ? 0.45 : 1);
       const grip = weather === 'rain' || mudNow ? 3 + stats.grip * 0.5 : 12; // wet ground: slower to start and stop
       speedNow += (target - speedNow) * Math.min(1, dt * grip);
       const px = me.position.x, pz = me.position.z;
       me.position.x = THREE.MathUtils.clamp(px + wx * speedNow * dt, -75, 75);
       me.position.z = THREE.MathUtils.clamp(pz + wz * speedNow * dt, -75, 75);
+      if (carried && !inPool({ x: px, z: pz }) && inPool(me.position)) { me.position.x = px; me.position.z = pz; speedNow = 0; $('hud').textContent = 'Put down the crate before entering the pool.'; }
       const bx = me.position.x, bz = me.position.z;
       collide(me.position);
       if (sprinting && Math.hypot(me.position.x - bx, me.position.z - bz) > 0.1 && Math.random() < tripChance(stats) * dt * 10 && vitals.trip()) { speedNow *= 0.3; $('hud').textContent = 'You stumbled over an obstacle!'; }
@@ -411,11 +541,11 @@ function start(name) {
     } else { speedNow = 0; slopeNow = 0; mudNow = onMud(me.position.x, me.position.z); }
 
     // other players: keep personal space (soft collision)
-    others.forEach(g => { const ox = me.position.x - g.position.x, oz = me.position.z - g.position.z, od = Math.hypot(ox, oz); if (od < 0.8 && od > 0.001) { const k = (0.8 - od) * 0.5 / od; me.position.x += ox * k; me.position.z += oz * k; } });
+    if (activity !== 'climb') others.forEach(g => { const ox = me.position.x - g.position.x, oz = me.position.z - g.position.z, od = Math.hypot(ox, oz); if (Math.abs(me.position.y - g.position.y) < 1 && od < 0.8 && od > 0.001) { const k = (0.8 - od) * 0.5 / od; me.position.x += ox * k; me.position.z += oz * k; } });
 
     // pushing crates
     let pushing = false;
-    if (!meDown) crates.forEach(m => {
+    if (!meDown && !['crawl', 'climb', 'swim'].includes(activity)) crates.forEach(m => {
       const u = m.userData; if (u.by != null) return;
       const ox = u.x - me.position.x, oz = u.z - me.position.z, d = Math.hypot(ox, oz), min = u.sz * 0.6 + 0.35;
       if (d >= min) return;
@@ -426,8 +556,14 @@ function start(name) {
     });
     if (pushing && now - lastCrateSent > 100 && ws.readyState === 1) { lastCrateSent = now; crates.forEach(m => { if (m.userData.dirty) { m.userData.dirty = false; ws.send(JSON.stringify({ t: 'crate', id: m.userData.id, x: m.userData.x, z: m.userData.z })); } }); }
 
+    if (riding) {
+      const seat = riding === 'wheel' ? cabins[rideSeat] : horses[rideSeat];
+      seat.getWorldPosition(me.position);
+      me.position.y += riding === 'wheel' ? -0.5 : 0.4;
+      vy = 0;
+    }
     const floorY = heightAt(me.position.x, me.position.z) + (meDown ? 0.25 : 0);
-    vy -= 18 * dt; me.position.y = Math.max(floorY, me.position.y + vy * dt); if (me.position.y === floorY) vy = 0;
+    if (!riding && activity !== 'climb') { vy -= 18 * dt; me.position.y = Math.max(floorY, me.position.y + vy * dt); if (me.position.y === floorY) vy = 0; }
     const grounded = me.position.y - floorY < 0.05;
     stab = balanceFor({ slope: slopeNow, wet: weather === 'rain', mud: mudNow, load: carried ? Math.min(1, carried.userData.w / (stats.carryKg || 20)) : 0, hurt: meHurt, tired: vitals.tired ? 1 : 0, sprint: sprinting, agility: avatar.agility, level: avatar.level });
     if (moving && !frozen && grounded && Math.random() < stumbleRate(stab) * dt && vitals.trip()) { speedNow *= 0.3; $('hud').textContent = mudNow ? 'You slipped in the mud!' : 'You lost your footing on the slope!'; }
@@ -438,16 +574,29 @@ function start(name) {
     // social awareness: look at / greet the nearest player, wander gaze when distracted
     let nearId = null, nd = 6;
     others.forEach((g, id) => { const d = Math.hypot(g.position.x - me.position.x, g.position.z - me.position.z); if (d < nd) { nd = d; nearId = id; } });
-    let lk = 0;
-    if (nearId != null) { const g = others.get(nearId); let ang = Math.atan2(g.position.x - me.position.x, g.position.z - me.position.z) - me.rotation.y; ang = Math.atan2(Math.sin(ang), Math.cos(ang)); lk = THREE.MathUtils.clamp(ang, -1.2, 1.2);
-      if (nd < 4 && !moving && !frozen && now - (greeted.get(nearId) || -1e9) > 60000) { greeted.set(nearId, now); turn(me, Math.atan2(g.position.x - me.position.x, g.position.z - me.position.z), 0.6); doEmote(avatar.culture); } }
+    let gazeTarget = nearId == null ? null : others.get(nearId), gazeDistance = nd, lk = 0;
+    npcs.forEach(o => {
+      if (!o.init || o.g.userData.role === 'ambulance') return;
+      const d = Math.hypot(o.g.position.x - me.position.x, o.g.position.z - me.position.z);
+      if (d < gazeDistance) { gazeTarget = o.g; gazeDistance = d; }
+    });
+    if (gazeTarget) { let ang = Math.atan2(gazeTarget.position.x - me.position.x, gazeTarget.position.z - me.position.z) - me.rotation.y; ang = Math.atan2(Math.sin(ang), Math.cos(ang)); lk = THREE.MathUtils.clamp(ang, -1.2, 1.2); }
     else if (idleFor > 15) lk = Math.sin(t * 0.7) * 0.8;
+    if (nearId != null) { const g = others.get(nearId);
+      if (nd < 4 && !moving && !frozen && !activity && !meEmote && now - (greeted.get(nearId) || -1e9) > 60000) { greeted.set(nearId, now); turn(me, Math.atan2(g.position.x - me.position.x, g.position.z - me.position.z), 0.6); doEmote(avatar.culture); } }
     lkS += (lk - lkS) * Math.min(1, dt * 6);
-    if (meEmote && nearId != null && nd < 5 && !moving) turn(me, Math.atan2(others.get(nearId).position.x - me.position.x, others.get(nearId).position.z - me.position.z), 0.15);
-    if (!moving && !frozen && nearId == null && idleFor > 12 && !meEmote && now - lastIdleEmote > 25000) { lastIdleEmote = now; doEmote(IDLE_EMOTE[avatar.interest] || 'stretch'); }
+    if (meEmote && meEmote.e !== 'point' && nearId != null && nd < 5 && !moving) turn(me, Math.atan2(others.get(nearId).position.x - me.position.x, others.get(nearId).position.z - me.position.z), 0.15);
+    if (meEmote && now - meEmote.at >= emoteLen(meEmote.e) * 1000) meEmote = null;
+    if (!moving && !frozen && !activity && nearId == null && idleFor > 12 && !meEmote && now - lastIdleEmote > 25000) {
+      lastIdleEmote = now;
+      const idle = avatar.idleGesture === 'auto' ? (IDLE_EMOTE[avatar.interest] || 'stretch') : avatar.idleGesture;
+      if (idle !== 'none') doEmote(idle);
+    }
 
     const mood = effectiveMood({ base: avatar.mood, hurt: meHurt, down: meDown, tired: vitals.tired, chatMood: now < chatMoodUntil ? chatMood : null });
-    animateAvatar(me, t, { moving: moving && !frozen && grounded, speed: sprinting ? 11 : 8, sprint: sprinting, mood, tired: vitals.tired, temp, hurt: meHurt, carry: !!carried, push: pushing, stumble: vitals.stumble, look: lkS, slope: slopeNow, sway: Math.max(0, 1 - stab), calm: dev.reduceMotion, ...emoteState(meEmote, now) });
+    const poseMoving = activity === 'climb' ? Math.abs(dz) > 0.05 && !frozen : moving && !frozen && grounded;
+    const jumping = !grounded && activity !== 'climb' && !riding && !meDown;
+    animateAvatar(me, t, { moving: poseMoving, speed: sprinting ? 11 : 8, sprint: sprinting, jumping, mood, tired: vitals.tired, temp, hurt: meHurt, carry: !!carried, push: pushing, stumble: vitals.stumble, look: lkS, slope: slopeNow, sway: Math.max(0, 1 - stab), calm: dev.reduceMotion, hair, activity, ...emoteState(meEmote, now) });
 
     // experience: playing time raises the skill level
     xp += dt; xpSave += dt;
@@ -465,22 +614,22 @@ function start(name) {
       $('radio').style.opacity = calm ? 0.25 : 1; $('park').style.opacity = calm ? 0.5 : 1;
       const bal = stab > 0.75 ? 'steady' : stab > 0.5 ? 'wobbly' : 'unstable';
       const label = { focused: 'Focused', distracted: 'Distracted', chatting: 'Chatting', overloaded: 'Overloaded' }[focus];
-      $('vitals').textContent = `${LEVELS[avatar.level]}${stars(avatar.level)} · Stamina ${'█'.repeat(Math.round(vitals.stamina / 10))}${'░'.repeat(10 - Math.round(vitals.stamina / 10))} · ${mood} · ${label} · Balance ${bal}${mudNow ? ' (mud)' : Math.abs(slopeNow) > 0.15 ? (slopeNow > 0 ? ' (uphill)' : ' (downhill)') : ''}${temp ? ' · ' + (temp === 'cold' ? '🥶 cold' : '🥵 hot') : ''}${meHurt ? ' · 🩹 injured' : ''}${lite ? ' · Lite mode' : ''}`;
+      $('vitals').textContent = `${LEVELS[avatar.level]}${stars(avatar.level)} · Stamina ${Math.round(vitals.stamina)}% · Health ${Math.round(needs.health)}% · Food ${Math.round(needs.food)}% · Water ${Math.round(needs.water)}% · Comfort ${Math.round(needs.comfort)}% · Rest ${Math.round(needs.rest)}% · ${mood} · ${label} · Balance ${bal}${mudNow ? ' (mud)' : Math.abs(slopeNow) > 0.15 ? (slopeNow > 0 ? ' (uphill)' : ' (downhill)') : ''}${temp ? ' · ' + (temp === 'cold' ? '🥶 cold' : '🥵 hot') : ''}${meHurt ? ' · 🩹 injured' : ''}${lite ? ' · Lite mode' : ''}`;
     }
     crates.forEach(m => { if (m.parent === scene) m.position.y = heightAt(m.position.x, m.position.z) + m.userData.sz / 2; });
-    if (t - sent > sendEvery && ws.readyState === 1) { sent = t; ws.send(JSON.stringify({ t: 'move', x: me.position.x, y: me.position.y, z: me.position.z, ry: me.rotation.y, s: { m: mood, tr: vitals.tired, tp: temp, pu: pushing, sp: sprinting, st: vitals.stumble, lk: lkS, fc: focus } })); }
+    if (t - sent > sendEvery && ws.readyState === 1) { sent = t; ws.send(JSON.stringify({ t: 'move', x: me.position.x, y: me.position.y, z: me.position.z, ry: me.rotation.y, s: { m: mood, tr: vitals.tired, tp: temp, pu: pushing, sp: sprinting, jp: jumping, st: vitals.stumble, lk: lkS, fc: focus, activity: activity === 'restroom' ? '' : activity } })); }
     others.forEach((g, id) => {
-      const u = g.userData, d = Math.hypot(u.tx - g.position.x, u.tz - g.position.z);
+      const u = g.userData, d = Math.hypot(u.tx - g.position.x, u.tz - g.position.z), vertical = Math.abs((u.ty || 0) - g.position.y);
       g.position.x += (u.tx - g.position.x) * 0.2; g.position.z += (u.tz - g.position.z) * 0.2; g.position.y += ((u.ty || 0) + (u.down ? 0.25 : 0) - g.position.y) * 0.3;
       turn(g, u.try, 0.3);
-      const o = u.s || {}, mv = d > 0.02; if (mv) u.emote = null;
-      animateAvatar(g, t, { moving: mv, speed: o.sp ? 11 : 8, sprint: o.sp, mood: o.m, tired: o.tr, temp: o.tp, hurt: u.hurt, carry: [...crates.values()].some(c => c.userData.by === id), push: o.pu, stumble: o.st, look: o.lk, ...emoteState(u.emote, performance.now()) });
+      const o = u.s || {}, mv = d > 0.02 || (o.activity === 'climb' && vertical > 0.02); if (mv) u.emote = null;
+      animateAvatar(g, t, { moving: mv && o.activity !== 'ride', speed: o.sp ? 11 : 8, sprint: o.sp, jumping: o.jp, mood: o.m, tired: o.tr, temp: o.tp, hurt: u.hurt, carry: [...crates.values()].some(c => c.userData.by === id), push: o.pu, stumble: o.st, look: o.lk, calm: dev.reduceMotion, hair, activity: o.activity, ...emoteState(u.emote, performance.now()) });
     });
     npcs.forEach(o => {
       const g = o.g, u = g.userData, d = Math.hypot(u.tx - g.position.x, u.tz - g.position.z);
       g.position.x += (u.tx - g.position.x) * 0.25; g.position.z += (u.tz - g.position.z) * 0.25;
       if (u.role === 'ambulance') { turn(g, u.try, 0.15); (u.lights || []).forEach((l, i) => l.material.emissiveIntensity = u.siren && Math.sin(t * 14 + i * Math.PI) > 0 ? 3 : 0); }
-      else { turn(g, u.try, 0.2); animateAvatar(g, t, { moving: u.moving && d > 0.02, carry: [...crates.values()].some(c => c.userData.by === 'n' + o.id), calm: dev.reduceMotion, ...(u.moving && d > 0.02 ? {} : emoteState(o.emote, performance.now())) }); }
+      else { turn(g, u.try, 0.2); animateAvatar(g, t, { moving: u.moving && d > 0.02, carry: [...crates.values()].some(c => c.userData.by === 'n' + o.id), calm: dev.reduceMotion, hair, ...(u.moving && d > 0.02 ? {} : emoteState(o.emote, performance.now())) }); }
       g.position.y = heightAt(g.position.x, g.position.z) + (u.down ? 0.25 : 0);
     });
     const night = clockMin < 360 || clockMin > 1200, dusk = (clockMin > 1020 && clockMin <= 1200) || (clockMin >= 360 && clockMin < 480);
@@ -494,8 +643,9 @@ function start(name) {
     cabins.forEach(c => c.rotation.z = -wheel.rotation.z);
     if (!rideFault[1]) { carousel.rotation.y += dt * 0.5; horses.forEach((h, i) => h.position.y = 1.6 + Math.sin(t * 2 + i) * 0.4); }
     [[beacons[0], rideFault[0]], [beacons[1], rideFault[1]]].forEach(([b, v]) => { b.visible = !!v; if (v) { b.material.color.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissive.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissiveIntensity = Math.sin(t * 8) > 0 ? 3 : 0.3; } });
-    camera.position.lerp(new THREE.Vector3(me.position.x + Math.sin(camYaw) * camDist, 4.5 * camDist / 8 + 0.5, me.position.z + Math.cos(camYaw) * camDist), 0.15);
-    camera.lookAt(me.position.x, 1.3 * (me.userData.top || 2) / 2, me.position.z);
+    camera.position.lerp(new THREE.Vector3(me.position.x + Math.sin(camYaw) * camDist, me.position.y + 4.5 * camDist / 8 + 0.5, me.position.z + Math.cos(camYaw) * camDist), 0.15);
+    camera.lookAt(me.position.x, me.position.y + 1.3 * (me.userData.top || 2) / 2, me.position.z);
+    if (t - lastEyeReflection >= (lite ? 12 : 5)) { eyeReflections.update(me); lastEyeReflection = t; }
     renderer.render(scene, camera);
   });
 }

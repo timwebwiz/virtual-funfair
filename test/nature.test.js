@@ -1,0 +1,190 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { createNature } from '../public/nature.js';
+import { POND, TREES, HABITATS, FLOWER_OFFSETS, GRASS_PATCHES, isGrassy } from '../public/nature-layout.js';
+import { createNatureEducation } from '../public/nature-education.js';
+import { heightAt } from '../public/terrain.js';
+import { blockedPoint, isBlocked } from '../nav.js';
+import { readFile } from 'node:fs/promises';
+import createRuntime from '../public/angelscript-runtime.mjs';
+import { buildWildlifeModels, buildParkDetails } from '../public/wildlife-models.js';
+import { addModelParts } from '../public/model-parts.js';
+import { buildAvatar, animateAvatar } from '../public/avatar.js';
+
+test('nature obstacles are shared by player collision and NPC navigation', () => {
+  for (const point of [POND, ...TREES]) {
+    assert.equal(blockedPoint(point.x, point.z, 0), true);
+    assert.equal(isBlocked(point.x, point.z), true);
+  }
+  for (const h of HABITATS) {
+    assert.equal(isBlocked(h.x, h.z), false);
+    for (const o of FLOWER_OFFSETS) assert.equal(isBlocked(h.x + o.x, h.z + o.z), false);
+  }
+});
+
+test('grass is abundant, only on open lawn, and the park has no separate nature zone', () => {
+  assert.ok(GRASS_PATCHES.length > 2000);
+  assert.ok(GRASS_PATCHES.every(p => isGrassy(p.x, p.z)));
+  assert.equal(isGrassy(0, 0), false);
+  assert.equal(isGrassy(-16, -30), false);
+  assert.equal(isGrassy(POND.x, POND.z), false);
+  assert.ok(TREES.length > 30);
+  assert.ok(HABITATS.length >= 3);
+});
+
+test('wildlife roams in every habitat and can be observed near any animal', () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, fillText() {} }) }) };
+  try {
+    const scene = new THREE.Scene();
+    const nature = createNature(scene);
+    assert.equal(nature.animals.length, HABITATS.length * 3);
+    assert.match(nature.observe({ x: 0, z: 0 }), /Walk toward a rabbit/);
+    const [rabbit, squirrel, bird] = nature.animals;
+    assert.match(nature.observe(rabbit.root.position), /rabbit/i);
+    const far = nature.animals[nature.animals.length - 1];
+    assert.match(nature.observe(far.root.position), /bird|rabbit|squirrel/i);
+    const before = bird.root.position.clone();
+    nature.update(3, { x: 0, z: 0 });
+    assert.notDeepEqual(bird.root.position.toArray(), before.toArray());
+    assert.ok(bird.root.position.y > heightAt(bird.root.position.x, bird.root.position.z) + 3);
+    assert.notEqual(bird.wings[0].rotation.z, bird.wings[1].rotation.z);
+    for (const a of [rabbit, squirrel]) {
+      assert.equal(a.root.position.y, heightAt(a.root.position.x, a.root.position.z));
+      assert.ok(Math.hypot(a.root.position.x - HABITATS[0].x - 2, a.root.position.z - HABITATS[0].z) < 3);
+    }
+    nature.update(4, { x: 0, z: 0 }, true);
+    assert.equal(bird.wings[0].rotation.z, 0.2);
+    assert.match(nature.observeInsects({ x: 0, z: 0 }), /Walk up to a flower bed/);
+    const bed = { x: HABITATS[1].x + FLOWER_OFFSETS[0].x, z: HABITATS[1].z + FLOWER_OFFSETS[0].z };
+    assert.match(nature.observeInsects(bed), /bee.*beetle/i);
+    nature.update(0, bed);
+    const [bee] = nature.bees, [beetle] = nature.beetles;
+    const beeAtFlower = bee.position.clone(), beetleUnderground = beetle.position.y;
+    nature.update(3, bed);
+    assert.notDeepEqual(bee.position.toArray(), beeAtFlower.toArray());
+    assert.ok(beetle.position.y > beetleUnderground);
+    nature.update(8, bed);
+    assert.equal(beetle.position.y, beetleUnderground);
+    assert.equal(nature.plantedFlowers.visible, false);
+    nature.plantDemo(bed);
+    assert.equal(nature.plantedFlowers.visible, true);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test('nature exhibits, tour and workshop work near nature features without a dedicated area', () => {
+  const education = createNatureEducation();
+  const away = { x: 0, z: 0 }, bed = { x: HABITATS[2].x + 4.3, z: HABITATS[2].z + 7.3 };
+  assert.match(education.exhibit(away), /Walk up to wildlife/);
+  assert.match(education.exhibit(bed), /pollen/);
+  assert.match(education.exhibit(POND), /Ponds/);
+  assert.match(education.continueTour(away), /Start the guided tour/);
+  assert.match(education.startTour(away), /Continue tour/);
+  assert.match(education.continueTour(away), /Bees visit/);
+  assert.match(education.continueTour(away), /Ponds/);
+  assert.match(education.continueTour(away), /Start the guided tour/);
+  assert.match(education.startWorkshop(away), /beside a flower bed/);
+  assert.match(education.workshopStep(bed), /beside a flower bed first/);
+  assert.match(education.startWorkshop(bed), /watch the bee/);
+  assert.match(education.workshopStep(away), /Return to a flower bed/);
+  assert.match(education.workshopStep(bed), /pollen/);
+  assert.equal(education.planted, false);
+  assert.match(education.workshopStep(bed), /flowers planted/);
+  assert.equal(education.planted, true);
+  assert.match(education.workshopStep(bed), /Workshop complete/);
+});
+
+test('AngelScript builds usable animated wildlife and reports script errors', async () => {
+  const [wasm, script] = await Promise.all([
+    readFile(new URL('../public/angelscript-runtime.wasm', import.meta.url)),
+    readFile(new URL('../public/wildlife.as', import.meta.url), 'utf8')
+  ]);
+  const runtime = await createRuntime({ wasmBinary: wasm });
+  const models = buildWildlifeModels(runtime, script);
+  assert.equal(models.length, 3);
+  assert.ok(models.every(model => model.length >= 18));
+  assert.ok(models[2].some(part => part[0] === 1));
+  assert.ok(models[2].some(part => part[0] === 2));
+  assert.throws(() => buildWildlifeModels(runtime, 'void build(int kind) { invalid(); }'), /wildlife.*No matching symbol/i);
+  assert.throws(() => buildWildlifeModels(runtime, 'void build(int kind) { part(0, 0, 0, 0, 0, -1, 1, 1, 0); }'), /invalid model part/);
+  assert.throws(() => buildWildlifeModels(runtime, 'void build(int kind) { part(1, 0, 0, 0, 0, 1, 1, 1, 0); }'), /invalid model part/);
+
+  const previousDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, fillText() {} }) }) };
+  try {
+    const nature = createNature(new THREE.Scene(), models);
+    assert.ok(nature.animals[0].body.children.length > 20);
+    nature.update(3, { x: 0, z: 0 });
+    assert.notEqual(nature.animals[2].wings[0].rotation.z, nature.animals[2].wings[1].rotation.z);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test('AngelScript details attach to nature, avatar rigs and rotating rides', async () => {
+  const [wasm, script] = await Promise.all([
+    readFile(new URL('../public/angelscript-runtime.wasm', import.meta.url)),
+    readFile(new URL('../public/park-details.as', import.meta.url), 'utf8')
+  ]);
+  const runtime = await createRuntime({ wasmBinary: wasm });
+  const details = buildParkDetails(runtime, script);
+  for (const kind of ['grass', 'tree', 'water', 'avatar', 'wheel', 'carousel']) assert.ok(details[kind].length > 0);
+  assert.throws(() => buildParkDetails(runtime, 'void build(int kind) { part(0, 5, 0, 0, 0, 1, 1, 1, 0); }'), /invalid model part/);
+  const previousDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, fillText() {} }) }) };
+  try {
+    const scene = new THREE.Scene(), nature = createNature(scene, null, details);
+    const grass = scene.getObjectsByProperty('name', 'scriptedGrass');
+    assert.equal(grass.length, 3);
+    assert.ok(grass.every(mesh => mesh.isInstancedMesh && mesh.count > 0));
+    assert.equal(scene.getObjectsByProperty('name', 'scriptedTree').length, TREES.length);
+    const ripples = scene.getObjectByName('scriptedWater');
+    nature.update(0, { x: 0, z: 0 });
+    const before = ripples.children[0].scale.x;
+    nature.update(1, { x: 0, z: 0 });
+    assert.notEqual(ripples.children[0].scale.x, before);
+    nature.update(1, { x: 0, z: 0 }, true);
+    assert.equal(ripples.children[0].scale.x, details.water[0][5]);
+
+    const avatar = buildAvatar({}, null, details.avatar);
+    const trim = avatar.getObjectByName('scriptedAvatarDetail');
+    assert.ok(trim);
+    assert.equal(trim.parent.parent.name, 'waist');
+    animateAvatar(avatar, 2, { moving: true, speed: 8 });
+    assert.ok(avatar.getObjectByName('armL'));
+
+    const wheel = new THREE.Group(), carousel = new THREE.Group();
+    const palette = [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()];
+    const wheelTrim = addModelParts(wheel, details.wheel, palette, 'scriptedWheel');
+    const carouselTrim = addModelParts(carousel, details.carousel, palette, 'scriptedCarousel');
+    wheel.rotation.z = Math.PI / 2; carousel.rotation.y = Math.PI / 2;
+    wheel.updateMatrixWorld(true); carousel.updateMatrixWorld(true);
+    assert.ok(Math.abs(wheelTrim.children[2].getWorldPosition(new THREE.Vector3()).y - 9.25) < 0.01);
+    assert.ok(Math.abs(carouselTrim.children[1].getWorldPosition(new THREE.Vector3()).z + 5.4) < 0.01);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test('sun, moon phases and night amount follow the clock and calendar', async () => {
+  const { moonPhase, moonPhaseName, bodyDirection, nightAmount } = await import('../public/sky.js');
+  assert.ok(bodyDirection(720).y > 0.9);
+  assert.ok(bodyDirection(0).y < -0.9);
+  assert.ok(Math.abs(bodyDirection(360).y) < 0.01);
+  assert.equal(nightAmount(0), 1);
+  assert.equal(nightAmount(720), 0);
+  assert.ok(nightAmount(1170) > 0 && nightAmount(1170) < 1);
+  const newMoon = Date.UTC(2000, 0, 6, 18, 14);
+  assert.ok(moonPhase(newMoon) < 0.001);
+  assert.equal(moonPhaseName(moonPhase(newMoon + 14.77 * 86400000)), 'Full moon');
+  assert.equal(moonPhaseName(moonPhase(newMoon + 7.4 * 86400000)), 'First quarter');
+  assert.equal(moonPhaseName(moonPhase(newMoon + 22.1 * 86400000)), 'Last quarter');
+  // A full moon rises as the sun sets, so it is high at midnight.
+  assert.ok(bodyDirection(0, 0.5).y > 0.9);
+});

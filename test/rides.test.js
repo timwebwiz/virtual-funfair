@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import WebSocket from 'ws';
-import { POOL, LADDER } from '../public/activities.js';
+import { LADDER } from '../public/activities.js';
 
 function nextMessage(socket, predicate, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
@@ -41,8 +41,8 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const blockedArea = nextMessage(a, m => m.t === 'area-block');
   a.send(JSON.stringify({ t: 'move', x: 0, z: 45, ry: 0 }));
   assert.match((await blockedArea).text, /day pass/i);
-  const riderArea = nextMessage(a, m => m.t === 'area' && m.area === 'home-on-the-range');
-  a.send(JSON.stringify({ t: 'area', area: 'home-on-the-range' }));
+  const riderArea = nextMessage(a, m => m.t === 'area' && m.area === 'midway');
+  a.send(JSON.stringify({ t: 'area', area: 'midway' }));
   await riderArea;
   const observerWelcome = nextMessage(b, m => m.t === 'welcome');
   b.send(JSON.stringify({ t: 'join', name: 'Observer' }));
@@ -50,8 +50,8 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   assert.ok(joined.players.some(p => p.id === id));
   assert.ok(joined.players.every(p => !('ws' in p)));
   assert.ok(joined.players.every(p => !('userId' in p) && !('guestPasses' in p)));
-  const observerArea = nextMessage(b, m => m.t === 'area' && m.area === 'home-on-the-range');
-  b.send(JSON.stringify({ t: 'area', area: 'home-on-the-range' }));
+  const observerArea = nextMessage(b, m => m.t === 'area' && m.area === 'midway');
+  b.send(JSON.stringify({ t: 'area', area: 'midway' }));
   await observerArea;
   const shake = nextMessage(b, m => m.t === 'emote' && m.id === id);
   a.send(JSON.stringify({ t: 'emote', e: 'shakeHead' }));
@@ -79,12 +79,12 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const sanitized = (await invalidFace).avatar;
   assert.deepEqual([sanitized.skullShape, sanitized.chinShape, sanitized.nose, sanitized.chinSize, sanitized.eyeSize, sanitized.noseSize, sanitized.earShape, sanitized.earSize, sanitized.eyelidOpenness], ['round', 'round', 'none', 1.3, 0.7, 1, 'rounded', 1.3, 1]);
 
-  const poolArea = nextMessage(a, m => m.t === 'area' && m.area === 'beachside');
+  const beachArea = nextMessage(a, m => m.t === 'area' && m.area === 'beachside');
   a.send(JSON.stringify({ t: 'area', area: 'beachside' }));
-  await poolArea;
-  const swim = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === POOL.x && m.z === POOL.z);
-  a.send(JSON.stringify({ t: 'move', x: POOL.x, z: POOL.z, s: { activity: 'swim' } }));
-  assert.equal((await swim).s.activity, 'swim');
+  await beachArea;
+  const swim = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === 32 && m.z === 30);
+  a.send(JSON.stringify({ t: 'move', x: 32, z: 30, s: { activity: 'swim' } }));
+  assert.equal((await swim).s.activity, '');
   const climb = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === LADDER.x && m.z === LADDER.z);
   a.send(JSON.stringify({ t: 'move', x: LADDER.x, z: LADDER.z, y: 20, s: { activity: 'climb' } }));
   const climbState = await climb;
@@ -103,18 +103,18 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   a.send(JSON.stringify({ t: 'ride-emergency', ride: 'wheel' }));
   assert.match((await remoteEmergency).text, /call box/i);
 
-  const moved = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === -30 && m.z === -22);
-  a.send(JSON.stringify({ t: 'move', x: -30, z: -22, ry: 0, s: { lk: 0.9 } }));
+  const moved = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === -16 && m.z === -22);
+  a.send(JSON.stringify({ t: 'move', x: -16, z: -22, ry: 0, s: { lk: 0.9 } }));
   assert.equal((await moved).s.lk, 0.9);
   const fenced = nextMessage(b, m => m.t === 'move' && m.id === id);
-  a.send(JSON.stringify({ t: 'move', x: -39, z: -26, ry: 0 }));
+  a.send(JSON.stringify({ t: 'move', x: -25, z: -26, ry: 0 }));
   const fenceState = await fenced;
-  assert.deepEqual([fenceState.x, fenceState.z], [-30, -22]);
+  assert.deepEqual([fenceState.x, fenceState.z], [-16, -22]);
   const boarded = nextMessage(a, m => m.t === 'ride' && m.ride === 'wheel');
   a.send(JSON.stringify({ t: 'ride', ride: 'wheel' }));
   assert.equal((await boarded).seat, 0);
-  const observerMoved = nextMessage(a, m => m.t === 'move' && m.x === -30 && m.z === -22);
-  b.send(JSON.stringify({ t: 'move', x: -30, z: -22, ry: 0 }));
+  const observerMoved = nextMessage(a, m => m.t === 'move' && m.x === -16 && m.z === -22);
+  b.send(JSON.stringify({ t: 'move', x: -16, z: -22, ry: 0 }));
   await observerMoved;
   const secondSeat = nextMessage(b, m => m.t === 'ride' && m.ride === 'wheel');
   b.send(JSON.stringify({ t: 'ride', ride: 'wheel' }));
@@ -123,9 +123,9 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   a.send(JSON.stringify({ t: 'ride-assist', ride: 'wheel' }));
   assert.match((await assistance).text, /operator has been notified/i);
   const inRide = nextMessage(b, m => m.t === 'move' && m.id === id && m.s.activity === 'ride');
-  a.send(JSON.stringify({ t: 'move', x: -20, y: 21, z: -30, ry: 0, s: { activity: 'ride' } }));
+  a.send(JSON.stringify({ t: 'move', x: -6, y: 21, z: -30, ry: 0, s: { activity: 'ride' } }));
   const position = await inRide;
-  assert.equal(position.x, -20);
+  assert.equal(position.x, -6);
   assert.equal(position.y, 21);
   assert.equal(position.z, -30);
 
@@ -141,5 +141,5 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const stopped = nextMessage(a, m => m.t === 'note');
   a.send(JSON.stringify({ t: 'ride-emergency', ride: 'wheel' }));
   assert.match((await stopped).text, /responders are on the way/i);
-  assert.deepEqual(await ejected, { t: 'ride', ride: null, x: -30, z: -22 });
+  assert.deepEqual(await ejected, { t: 'ride', ride: null, x: -16, z: -22 });
 });

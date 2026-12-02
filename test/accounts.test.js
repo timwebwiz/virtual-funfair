@@ -126,7 +126,7 @@ test('account sessions, sync authorization and verified idempotent purchases', a
   assert.equal(fullPass.data.ticketBalance, totalTickets + 80);
   assert.equal(fullPass.data.passes.full, 2);
   assert.equal((await api('/api/passes/purchase', { method: 'POST', cookie: alice.cookie, body: { email: 'bob@example.com', kind: 'full', currency: 'tickets' } })).status, 409);
-  for (const attraction of ['wheel', 'carousel', 'game', 'sport', 'pool']) {
+  for (const attraction of ['wheel', 'carousel', 'game', 'sport', 'climb']) {
     assert.equal(accounts.recordDailyAttraction(1, attraction), true);
   }
   assert.equal(accounts.recordDailyAttraction(1, 'wheel'), false);

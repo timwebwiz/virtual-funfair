@@ -12,7 +12,7 @@ const TRAITS = [['strength', 'Strength'], ['agility', 'Agility'], ['endurance', 
 const PERSONAL = [['walkStyle', 'Walking style', WALK_STYLES], ['idleGesture', 'Idle gesture', IDLE_GESTURES], ['mood', 'Mood', MOODS], ['culture', 'Greeting style', CULTURES], ['lang', 'NPC greets me in', Object.keys(LANGS)], ['formal', 'Formality', FORMAL], ['space', 'Personal space', SPACES], ['interest', 'Interest', INTERESTS]];
 const cap = s => (s[0].toUpperCase() + s.slice(1)).replace(/([A-Z])/g, ' $1').trim();
 
-export function initCustomizer({ root, get, set }) {
+export function initCustomizer({ root, get, set, getModelDetails = () => null }) {
   const f = root.querySelector('#fields'), canvas = root.querySelector('#preview');
   const inputs = {};
   const row = (label, el) => { const d = document.createElement('label'); d.className = 'row'; d.append(label, el); f.append(d); return el; };
@@ -113,7 +113,7 @@ export function initCustomizer({ root, get, set }) {
         }
       });
     }
-    model = ['appearance', 'face'].includes(view.value) ? buildAvatar(get(), eyeReflections.texture) : buildAnatomy(view.value, get());
+    model = ['appearance', 'face'].includes(view.value) ? buildAvatar(get(), eyeReflections.texture, getModelDetails()) : buildAnatomy(view.value, get());
     scene.add(model);
   };
   let raf = 0, open = false, lastEyeReflection = -Infinity;

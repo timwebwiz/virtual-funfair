@@ -7,12 +7,12 @@ import { World } from './npc.js';
 import { OBSTACLES, blockedPoint } from './nav.js';
 import { PAD } from './stockroom.js';
 import { LANGS } from './culture.js';
-import { ACTIVITIES, RIDES, LADDER, inPool, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance } from './public/activities.js';
+import { ACTIVITIES, RIDES, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance } from './public/activities.js';
 import { createAccounts } from './accounts.js';
 import { PARK_AREAS } from './public/park-passes.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.as': 'text/plain', '.json': 'application/json', '.css': 'text/css' };
 
 const accounts = createAccounts();
 const ENTRANCE = { id: 'entrance', label: 'Park entrance', x: 0, z: 26 };
@@ -143,17 +143,15 @@ wss.on('connection', (ws, req) => {
           send(ws, { t: 'area-block', x: p.x, z: p.z, text: 'A valid day pass is required to enter that area.' });
         }
       }
-      const onRide = p.ride === 'wheel' ? Math.abs(nx + 30) <= 11 && Math.abs(nz + 30) <= 2 :
-        p.ride === 'carousel' ? Math.hypot(nx - 30, nz + 20) <= 6.5 : false;
+      const onRide = p.ride === 'wheel' ? Math.abs(nx + 16) <= 11 && Math.abs(nz + 30) <= 2 :
+        p.ride === 'carousel' ? Math.hypot(nx - 22, nz + 26) <= 6.5 : false;
       const rideAccess = !inRidePerimeter({ x: nx, z: nz }) || nearRideEntrance({ x: nx, z: nz });
       if (canMove && (onRide || (!p.ride && !blockedPoint(nx, nz, 0.3) && rideAccess))) {
         p.x = nx; p.z = nz;
         if (destinationArea) p.area = destinationArea.id;
       }
       p.ry = num(m.ry); p.s = cleanState(m.s);
-      if (p.s.activity === 'swim' && !inPool(p)) p.s.activity = '';
       if (p.s.activity === 'climb' && !nearLadder(p)) p.s.activity = '';
-      if (p.userId && p.s.activity === 'swim') accounts.recordDailyAttraction(p.userId, 'pool');
       if (p.userId && p.s.activity === 'climb') accounts.recordDailyAttraction(p.userId, 'climb');
       const y = Math.max(0, Math.min(p.ride ? 24 : p.s.activity === 'climb' ? LADDER.height : 8, Number(m.y) || 0));
       broadcast({ t: 'move', id, x: p.x, y, z: p.z, ry: p.ry, s: p.s }, ws);

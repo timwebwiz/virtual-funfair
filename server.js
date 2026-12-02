@@ -40,7 +40,7 @@ let lastNpcIds = '';
 const send = (ws, m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
 const broadcast = (m, except) => wss.clients.forEach(c => c !== except && send(c, m));
 const publicPlayer = ({ ws: _ws, userId: _userId, guestPasses: _guestPasses, ...player }) => player;
-const MOODS = ['neutral', 'happy', 'excited', 'sad', 'angry', 'tired', 'nervous'];
+const MOODS = ['neutral', 'happy', 'excited', 'surprised', 'sad', 'angry', 'tired', 'nervous'];
 const EMOTES = ['wave', 'bow', 'namaste', 'handshake', 'cheer', 'dance', 'point', 'shrug', 'nod', 'stretch', 'belly', 'shakeHead', 'fist', 'beckon', 'clap'];
 const trait = v => Math.round(Math.min(10, Math.max(1, Number(v) || 5)));
 function cleanState(s) {
@@ -86,7 +86,18 @@ const canUseRideSupport = (p, key) => {
 wss.on('connection', (ws, req) => {
   const id = nextId++;
   ws.id = id;
-  ws.on('message', raw => {
+  ws.on('message', (raw, isBinary) => {
+    if (isBinary) {
+      if (!players.has(id) || !ws.voice || raw.length !== 3200) return;
+      const now = Date.now();
+      ws.voiceTokens = Math.min(15, (ws.voiceTokens ?? 15) + (now - (ws.voiceTokenAt || now)) * 0.015);
+      ws.voiceTokenAt = now;
+      if (ws.voiceTokens < 1) return;
+      ws.voiceTokens--;
+      const packet = Buffer.allocUnsafe(3204); packet.writeUInt32LE(id, 0); raw.copy(packet, 4);
+      for (const peer of wss.clients) if (peer !== ws && peer.voice && peer.readyState === 1 && peer.bufferedAmount < 64000) peer.send(packet, { binary: true });
+      return;
+    }
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'join') {
       const userId = accounts.userIdFromRequest(req);
@@ -96,6 +107,21 @@ wss.on('connection', (ws, req) => {
       players.set(id, p);
       send(ws, { t: 'welcome', id, players: [...players.values()].map(publicPlayer), npcs: world.roster(), stations: world.stationList(), obstacles: OBSTACLES, crates: crates.snapshot(), pad: PAD });
       broadcast({ t: 'join', player: publicPlayer(p) }, ws);
+    } else if (m.t === 'voice' && players.has(id) && typeof m.enabled === 'boolean') {
+      ws.voice = m.enabled;
+    } else if (m.t === 'voicePose' && players.has(id) && ws.voice) {
+      const now = Date.now();
+      if (now - (ws.voicePoseAt || 0) < 70) return;
+      ws.voicePoseAt = now;
+      const shape = m.shape;
+      if (shape === null) broadcast({ t: 'voicePose', id, shape: null }, ws);
+      else if (shape && ['width', 'open', 'jaw'].every(key => Number.isFinite(shape[key]))) {
+        broadcast({ t: 'voicePose', id, shape: {
+          width: Math.max(0.4, Math.min(1.4, shape.width)),
+          open: Math.max(0, Math.min(1, shape.open)),
+          jaw: Math.max(0, Math.min(1, shape.jaw))
+        } }, ws);
+      }
     } else if (m.t === 'move' && players.has(id)) {
       const p = players.get(id);
       const currentArea = PARK_AREAS.find(item => item.id === p.area);
@@ -236,4 +262,4 @@ setInterval(() => {
 }, 100);
 
 const port = process.env.PORT || 3000;
-server.listen(port, () => console.log(`Virtual Funfair on http://localhost:${port}`));
+server.listen(port, () => console.log(`Virtual Funfair on http://localhost:${server.address().port}`));

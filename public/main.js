@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { analyzePhoto, buildAvatar, defaultAvatar, animateAvatar, EMOTES } from './avatar.js';
+import { analyzePhoto, buildAvatar, defaultAvatar, animateAvatar, EMOTES, MOODS } from './avatar.js';
+import { createSpeech, speechAt } from './speech.js';
+import { createVoice } from './voice.js';
 import { createEyeReflections } from './eye-reflections.js';
 import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat, effectiveMood, IDLE_EMOTE, balanceFor, stumbleRate, slopeSpeed, cognitiveLoad, focusState } from './playerstate.js';
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
@@ -470,7 +472,7 @@ function start(name) {
   const needs = new Needs(savedNeeds);
   addEventListener('beforeunload', () => { try { localStorage.setItem('vf-needs', JSON.stringify(needs)); } catch {} });
   let activity = '', activityUntil = 0, riding = null, rideSeat = 0, rideHudStage = '', challenge = null, needsSave = 0, armbandTick = 0, parkSnapshot = false;
-  let meEmote = null, chatMood = null, chatMoodUntil = 0, lastInput = performance.now(), lastIdleEmote = performance.now(), lkS = 0, pushUntil = 0, pushF = 1, vitalsT = 0, xpSave = 0, wasWinded = false, lastCrateSent = 0;
+  let meEmote = null, chatMood = null, chatMoodUntil = 0, lastInput = performance.now(), lastIdleEmote = performance.now(), lkS = 0, pushUntil = 0, pushF = 1, vitalsT = 0, xpSave = 0, wasWinded = false, lastCrateSent = 0, lastVoicePose = 0, voiceWasActive = false;
   const greeted = new Map();
   const EMOTE_LEN = { dance: 6, cheer: 3.5, stretch: 3.5 };
   const emoteLen = e => EMOTE_LEN[e] || 2.5;
@@ -486,15 +488,38 @@ function start(name) {
   const EMOTE_KEYS = Object.keys(EMOTES);
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}`);
+  ws.binaryType = 'arraybuffer';
+  const voice = createVoice(ws, (text, enabled, mic) => {
+    $('voiceStatus').textContent = text;
+    $('voiceListen').textContent = enabled ? 'Disable voice' : 'Enable voice';
+    $('voiceListen').setAttribute('aria-pressed', String(enabled));
+    $('voiceMic').disabled = !enabled;
+    $('voiceMic').textContent = mic ? 'Turn microphone off' : 'Turn microphone on';
+    $('voiceMic').setAttribute('aria-pressed', String(mic));
+  });
+  $('voiceListen').onclick = async () => {
+    const button = $('voiceListen'); button.disabled = true;
+    try { if (button.getAttribute('aria-pressed') === 'true') voice.disable(); else await voice.enable(); }
+    catch (error) { $('voiceStatus').textContent = `Voice unavailable: ${error.message}`; }
+    finally { button.disabled = false; }
+  };
+  $('voiceMic').onclick = async () => {
+    const button = $('voiceMic'); button.disabled = true;
+    try { if (button.getAttribute('aria-pressed') === 'true') voice.stopMic(); else await voice.startMic(); }
+    catch (error) { $('voiceStatus').textContent = `Microphone unavailable: ${error.message}`; }
+    finally { button.disabled = $('voiceListen').getAttribute('aria-pressed') !== 'true'; }
+  };
   let myId = null;
   ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, avatar, dev: dev.kind }));
   ws.onclose = () => {
+    voice.disable(); $('voiceListen').disabled = true;
     if (riding) { const r = RIDES[riding]; riding = null; activity = ''; me.position.set(r.x, heightAt(r.x, r.z), r.z); vy = 0; }
     $('hud').textContent = 'Disconnected from the park. Refresh to reconnect.';
   };
   ws.onmessage = e => {
+    if (e.data instanceof ArrayBuffer) { voice.receive(e.data); return; }
     const m = JSON.parse(e.data);
-    if (m.t === 'welcome') { myId = m.id; const self = m.players.find(p => p.id === myId); if (self) me.position.set(self.x, heightAt(self.x, self.z), self.z); m.players.forEach(p => p.id !== myId && makePlayer(p)); obstacles = m.obstacles || []; collide(me.position); m.npcs.forEach(addNpc); (m.stations || []).forEach(buildStation); (m.crates || []).forEach(addCrate); if (m.pad) buildPad(m.pad); }
+    if (m.t === 'welcome') { myId = m.id; $('voiceControls').style.display = 'block'; const self = m.players.find(p => p.id === myId); if (self) me.position.set(self.x, heightAt(self.x, self.z), self.z); m.players.forEach(p => p.id !== myId && makePlayer(p)); obstacles = m.obstacles || []; collide(me.position); m.npcs.forEach(addNpc); (m.stations || []).forEach(buildStation); (m.crates || []).forEach(addCrate); if (m.pad) buildPad(m.pad); }
     else if (m.t === 'roster') m.npcs.forEach(addNpc);
     else if (m.t === 'npcs') {
       parkSnapshot = true;
@@ -533,7 +558,7 @@ function start(name) {
         }
       }
       const live = new Set();
-      m.n.forEach(s => { const o = npcs.get(s.id); if (!o) return; live.add(s.id); const u = o.g.userData; if (!o.init) { o.g.position.set(s.x, 0, s.z); o.init = true; } Object.assign(u, { tx: s.x, tz: s.z, try: s.r, moving: s.m, siren: s.e, mood: s.mo, activity: s.ac, hurt: s.h, tired: s.tr, sprint: s.sp, speed: s.v }); if (s.g && s.g !== o.gest) o.emote = { e: s.g, at: performance.now() }; o.gest = s.g; setBubble(o.b, s.s); setDown(o.g, s.d); });
+      m.n.forEach(s => { const o = npcs.get(s.id); if (!o) return; live.add(s.id); const u = o.g.userData; if (!o.init) { o.g.position.set(s.x, 0, s.z); o.init = true; } Object.assign(u, { tx: s.x, tz: s.z, try: s.r, moving: s.m, siren: s.e, mood: s.mo, activity: s.ac, hurt: s.h, tired: s.tr, sprint: s.sp, speed: s.v }); if (s.g && s.g !== o.gest) o.emote = { e: s.g, at: performance.now() }; o.gest = s.g; if (s.s !== o.b.userData.text) u.speech = s.s ? createSpeech(s.s, performance.now(), 3.8) : null; setBubble(o.b, s.s); setDown(o.g, s.d); });
       npcs.forEach((o, id) => { if (!live.has(id)) { scene.remove(o.g); npcs.delete(id); } });
     }
     else if (m.t === 'radio') { const r = $('radio'), d = document.createElement('div'); d.textContent = `${m.from}: ${m.text}`; r.appendChild(d); while (r.children.length > 7) r.removeChild(r.children[1]); }
@@ -548,14 +573,15 @@ function start(name) {
       if (riding) { rideSeat = m.seat; rideHudStage = ''; activity = 'ride'; meEmote = null; armband.record(`Boarded ${RIDES[riding].label}`); $('hud').textContent = `Boarding is open for the ${RIDES[riding].label}. Two different operators will check restraints before dispatch.`; }
       else { rideHudStage = ''; activity = ''; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
     }
-    else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
+    else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; delete u.parts; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
     else if (m.t === 'move') { const g = others.get(m.id); if (g) Object.assign(g.userData, { tx: m.x, ty: m.y || 0, tz: m.z, try: m.ry, s: m.s }); }
+    else if (m.t === 'voicePose') { const g = others.get(m.id); if (g) g.userData.voicePose = { shape: m.shape, at: performance.now() }; }
     else if (m.t === 'emote') { const g = others.get(m.id); if (g) { g.userData.emote = { e: m.e, at: performance.now() }; const me2 = emoteState(meEmote, performance.now()); if (m.e === 'handshake' && me2.emote === 'handshake' && Math.hypot(g.position.x - me.position.x, g.position.z - me.position.z) < 3.5) $('hud').textContent = `🤝 You shook hands with ${g.userData.name}!`; } }
     else if (m.t === 'crate') { const c = crates.get(m.id); if (c && c.userData.by == null) { c.userData.x = m.x; c.userData.z = m.z; c.position.set(m.x, c.userData.sz / 2, m.z); } }
     else if (m.t === 'carry') { const c = crates.get(m.id); if (c) { if (m.by == null) putCrate(c, m.x, m.z); else { c.userData.by = m.by; attach(c); if (m.by === myId) $('hud').textContent = `You lifted a ${m.w} kg crate. Press G to put it down.`; } } }
     else if (m.t === 'note') $('hud').textContent = m.text;
     else if (m.t === 'bonus') { xp += m.xp; try { localStorage.setItem('vf-xp', String(Math.floor(xp))); } catch {} $('hud').textContent = m.text; }
-    else if (m.t === 'leave') { const g = others.get(m.id); if (g) { scene.remove(g); others.delete(m.id); } }
+    else if (m.t === 'leave') { voice.remove(m.id); const g = others.get(m.id); if (g) { scene.remove(g); others.delete(m.id); } }
     else if (m.t === 'chat') { $('hud').textContent = `${m.id === myId ? name : 'Player ' + m.id}: ${m.text}`; }
   };
 
@@ -666,7 +692,7 @@ function start(name) {
     support: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; callMaint(); return 'In-game maintenance requested; this is only a simulation.'; },
     emergency: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; if (meDown) return 'Your avatar is already down.'; critical(); return 'Simulated emergency triggered for your avatar; no real responders are contacted.'; },
     setMood: mood => {
-      if (!['neutral', 'happy', 'excited', 'sad', 'angry', 'tired', 'nervous'].includes(mood)) return false;
+      if (!MOODS.includes(mood)) return false;
       if (avatar.mood === mood) return true;
       avatar.mood = mood; saveAvatar(); onAvatarChange(); return true;
     },
@@ -826,7 +852,11 @@ function start(name) {
     const mood = effectiveMood({ base: avatar.mood, hurt: meHurt, down: meDown, tired: vitals.tired, chatMood: now < chatMoodUntil ? chatMood : null });
     const poseMoving = activity === 'climb' ? Math.abs(dz) > 0.05 && !frozen : moving && !frozen && grounded;
     const jumping = !grounded && activity !== 'climb' && !riding && !meDown;
-    animateAvatar(me, t, { moving: poseMoving, speed: sprinting ? 11 : 8, sprint: sprinting, jumping, mood, tired: vitals.tired, temp, hurt: meHurt, carry: !!carried, push: pushing, stumble: vitals.stumble, look: lkS, slope: slopeNow, sway: Math.max(0, 1 - stab), calm: dev.reduceMotion, hair, activity, ...emoteState(meEmote, now) });
+    const voiceShape = voice.localShape();
+    if (now - lastVoicePose >= 100 && (voiceShape || voiceWasActive) && ws.readyState === 1) {
+      ws.send(JSON.stringify({ t: 'voicePose', shape: voiceShape })); lastVoicePose = now; voiceWasActive = !!voiceShape;
+    }
+    animateAvatar(me, t, { moving: poseMoving, speed: sprinting ? 11 : 8, sprint: sprinting, jumping, mood, tired: vitals.tired, temp, hurt: meHurt, carry: !!carried, push: pushing, stumble: vitals.stumble, look: lkS, slope: slopeNow, sway: Math.max(0, 1 - stab), calm: dev.reduceMotion, hair, activity, speech: voiceShape, ...emoteState(meEmote, now) });
 
     // experience: playing time raises the skill level
     xp += dt; xpSave += dt;
@@ -853,7 +883,8 @@ function start(name) {
       g.position.x += (u.tx - g.position.x) * 0.2; g.position.z += (u.tz - g.position.z) * 0.2; g.position.y += ((u.ty || 0) + (u.down ? 0.25 : 0) - g.position.y) * 0.3;
       turn(g, u.try, 0.3);
       const o = u.s || {}, mv = d > 0.02 || (o.activity === 'climb' && vertical > 0.02); if (mv) u.emote = null;
-      animateAvatar(g, t, { moving: mv && o.activity !== 'ride', speed: o.sp ? 11 : 8, sprint: o.sp, jumping: o.jp, mood: o.m, tired: o.tr, temp: o.tp, hurt: u.hurt, carry: [...crates.values()].some(c => c.userData.by === id), push: o.pu, stumble: o.st, look: o.lk, calm: dev.reduceMotion, hair, activity: o.activity, ...emoteState(u.emote, performance.now()) });
+      const remoteSpeech = voice.remoteShape(id) || (u.voicePose && now - u.voicePose.at < 350 ? u.voicePose.shape : null);
+      animateAvatar(g, t, { moving: mv && o.activity !== 'ride', speed: o.sp ? 11 : 8, sprint: o.sp, jumping: o.jp, mood: o.m, tired: o.tr, temp: o.tp, hurt: u.hurt, carry: [...crates.values()].some(c => c.userData.by === id), push: o.pu, stumble: o.st, look: o.lk, calm: dev.reduceMotion, hair, activity: o.activity, speech: remoteSpeech, ...emoteState(u.emote, now) });
     });
     npcs.forEach(o => {
       const g = o.g, u = g.userData, d = Math.hypot(u.tx - g.position.x, u.tz - g.position.z);
@@ -869,7 +900,7 @@ function start(name) {
         animateAvatar(g, t, {
           moving, speed: (u.sprint ? 11 : 8) * (u.speed || 1), sprint: u.sprint, mood: u.mood, tired: u.tired,
           hurt: u.hurt || u.down, carry: [...crates.values()].some(c => c.userData.by === 'n' + o.id),
-          look: u.look, activity: u.activity, calm: dev.reduceMotion, hair,
+          look: u.look, activity: u.activity, calm: dev.reduceMotion, hair, speech: speechAt(u.speech, now),
           ...(!moving ? emoteState(o.emote, performance.now()) : {})
         });
       }

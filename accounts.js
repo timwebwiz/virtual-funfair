@@ -67,7 +67,9 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     CREATE TABLE IF NOT EXISTS payment_events (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS token_ledger (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), session_id TEXT NOT NULL UNIQUE, tokens INTEGER NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS ticket_ledger (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), session_id TEXT NOT NULL UNIQUE, tickets INTEGER NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS wallet_credits (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), currency TEXT NOT NULL CHECK(currency IN ('tokens','tickets')), amount INTEGER NOT NULL, grant_key TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE(user_id, grant_key));
     CREATE TABLE IF NOT EXISTS wallet_debits (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), currency TEXT NOT NULL CHECK(currency IN ('tokens','tickets')), amount INTEGER NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS daily_attraction_visits (user_id INTEGER NOT NULL REFERENCES users(id), day TEXT NOT NULL, attraction TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(user_id, day, attraction));
     CREATE TABLE IF NOT EXISTS pass_starter_grants (user_id INTEGER PRIMARY KEY REFERENCES users(id));
     CREATE TABLE IF NOT EXISTS park_passes (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL CHECK(kind IN ('full','area')), area TEXT, activated_at INTEGER, expires_at INTEGER, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS user_park_area (user_id INTEGER PRIMARY KEY REFERENCES users(id), area TEXT NOT NULL);`);
@@ -85,16 +87,68 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     return q('SELECT users.id, users.email FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires>?').get(hash(match[1]), Date.now());
   }
   function cookie(token, age) { return `vf_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${origin?.protocol === 'https:' ? '; Secure' : ''}`; }
+  function ensureStarterWallet(userId) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const now = Date.now();
+      q("INSERT OR IGNORE INTO wallet_credits (user_id,currency,amount,grant_key,created) VALUES (?,'tokens',100,'starter:tokens',?)").run(userId, now);
+      q("INSERT OR IGNORE INTO wallet_credits (user_id,currency,amount,grant_key,created) VALUES (?,'tickets',100,'starter:tickets',?)").run(userId, now);
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
   function newSession(user, res) {
+    ensureStarterWallet(user.id);
     const token = randomBytes(32).toString('hex');
     db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
     q('INSERT INTO sessions VALUES (?, ?, ?)').run(hash(token), user.id, Date.now() + SESSION_MS);
     reply(res, 200, { email: user.email }, { 'Set-Cookie': cookie(token, Math.floor(SESSION_MS / 1000)) });
   }
   const balance = id => q(`SELECT COALESCE((SELECT SUM(tokens) FROM token_ledger WHERE user_id=?),0)
-    - COALESCE((SELECT SUM(amount) FROM wallet_debits WHERE user_id=? AND currency='tokens'),0) AS total`).get(id, id).total;
+    + COALESCE((SELECT SUM(amount) FROM wallet_credits WHERE user_id=? AND currency='tokens'),0)
+    - COALESCE((SELECT SUM(amount) FROM wallet_debits WHERE user_id=? AND currency='tokens'),0) AS total`).get(id, id, id).total;
   const ticketBalance = id => q(`SELECT COALESCE((SELECT SUM(tickets) FROM ticket_ledger WHERE user_id=?),0)
-    - COALESCE((SELECT SUM(amount) FROM wallet_debits WHERE user_id=? AND currency='tickets'),0) AS total`).get(id, id).total;
+    + COALESCE((SELECT SUM(amount) FROM wallet_credits WHERE user_id=? AND currency='tickets'),0)
+    - COALESCE((SELECT SUM(amount) FROM wallet_debits WHERE user_id=? AND currency='tickets'),0) AS total`).get(id, id, id).total;
+  const currentDay = () => new Date().toISOString().slice(0, 10);
+  const attractionIds = new Set(['wheel', 'carousel', 'game', 'sport', 'pool', 'climb']);
+  function awardDailyTokens(userId, day, category) {
+    q('INSERT OR IGNORE INTO wallet_credits (user_id,currency,amount,grant_key,created) VALUES (?,?,?,?,?)')
+      .run(userId, 'tokens', 20, `daily:${day}:${category}`, Date.now());
+  }
+  function dailyRewardSummary(userId) {
+    const day = currentDay();
+    const attractions = q('SELECT COUNT(*) AS count FROM daily_attraction_visits WHERE user_id=? AND day=?').get(userId, day).count;
+    const awarded = category => !!q('SELECT 1 FROM wallet_credits WHERE user_id=? AND grant_key=?').get(userId, `daily:${day}:${category}`);
+    return {
+      day,
+      attractions: { visited: attractions, required: 5, awarded: awarded('attractions') },
+      creative: { awarded: awarded('creative') }
+    };
+  }
+  function recordDailyAttraction(userId, attraction) {
+    if (!userId || !attractionIds.has(attraction)) return false;
+    const day = currentDay();
+    if (q('SELECT 1 FROM daily_attraction_visits WHERE user_id=? AND day=? AND attraction=?').get(userId, day, attraction)) return false;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      q('INSERT OR IGNORE INTO daily_attraction_visits (user_id,day,attraction,created) VALUES (?,?,?,?)')
+        .run(userId, day, attraction, Date.now());
+      const count = q('SELECT COUNT(*) AS count FROM daily_attraction_visits WHERE user_id=? AND day=?').get(userId, day).count;
+      if (count >= 5) awardDailyTokens(userId, day, 'attractions');
+      db.exec('COMMIT');
+      return true;
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  function recordDailyCreativeActivity(userId, activity) {
+    if (!userId || activity !== 'dance') return false;
+    const day = currentDay();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      awardDailyTokens(userId, day, 'creative');
+      db.exec('COMMIT');
+      return true;
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
   const validArea = area => typeof area === 'string' && PARK_AREAS.some(item => item.id === area);
   function ensureStarterPasses(userId) {
     db.exec('BEGIN IMMEDIATE');
@@ -199,8 +253,32 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       const user = auth(req);
       if (!user) { reply(res, 401, { error: 'Sign in required' }); return true; }
       if (route === '/api/me' && req.method === 'GET') {
+        ensureStarterWallet(user.id);
         ensureStarterPasses(user.id);
-        reply(res, 200, { email: user.email, balance: balance(user.id), ticketBalance: ticketBalance(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
+        reply(res, 200, { email: user.email, balance: balance(user.id), ticketBalance: ticketBalance(user.id), dailyRewards: dailyRewardSummary(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
+      }
+      if (route === '/api/wallet/exchange' && req.method === 'POST') {
+        let body;
+        try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (body.email !== user.email) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
+        if (!Number.isSafeInteger(body.tickets) || body.tickets < 1 || !Number.isSafeInteger(body.tickets * 20)) {
+          reply(res, 400, { error: 'Choose a whole number of tickets to exchange.' }); return true;
+        }
+        const cost = body.tickets * 20;
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          if (balance(user.id) < cost) {
+            db.exec('ROLLBACK');
+            reply(res, 400, { error: 'Not enough tokens.' }); return true;
+          }
+          const now = Date.now();
+          q("INSERT INTO wallet_debits (user_id,currency,amount,created) VALUES (?,'tokens',?,?)").run(user.id, cost, now);
+          q("INSERT INTO wallet_credits (user_id,currency,amount,grant_key,created) VALUES (?,'tickets',?,?,?)")
+            .run(user.id, body.tickets, `exchange:${randomBytes(16).toString('hex')}`, now);
+          db.exec('COMMIT');
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
+        reply(res, 200, { balance: balance(user.id), ticketBalance: ticketBalance(user.id), dailyRewards: dailyRewardSummary(user.id) }); return true;
       }
       if (route === '/api/passes/purchase' && req.method === 'POST') {
         let body;
@@ -274,6 +352,8 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
   return {
     handle,
     userIdFromRequest: req => auth(req)?.id || null,
+    recordDailyAttraction,
+    recordDailyCreativeActivity,
     hasAreaAccess: canEnterArea,
     currentArea: userId => q('SELECT area FROM user_park_area WHERE user_id=?').get(userId)?.area || null,
     close: () => db.close()

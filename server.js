@@ -7,7 +7,7 @@ import { World } from './npc.js';
 import { OBSTACLES, blockedPoint } from './nav.js';
 import { PAD } from './stockroom.js';
 import { LANGS } from './culture.js';
-import { ACTIVITIES, RIDES, LADDER, inPool, nearLadder } from './public/activities.js';
+import { ACTIVITIES, RIDES, LADDER, inPool, nearLadder, nearbyFacility } from './public/activities.js';
 import { createAccounts } from './accounts.js';
 import { PARK_AREAS } from './public/park-passes.js';
 
@@ -122,6 +122,8 @@ wss.on('connection', (ws, req) => {
       p.ry = num(m.ry); p.s = cleanState(m.s);
       if (p.s.activity === 'swim' && !inPool(p)) p.s.activity = '';
       if (p.s.activity === 'climb' && !nearLadder(p)) p.s.activity = '';
+      if (p.userId && p.s.activity === 'swim') accounts.recordDailyAttraction(p.userId, 'pool');
+      if (p.userId && p.s.activity === 'climb') accounts.recordDailyAttraction(p.userId, 'climb');
       const y = Math.max(0, Math.min(p.ride ? 24 : p.s.activity === 'climb' ? LADDER.height : 8, Number(m.y) || 0));
       broadcast({ t: 'move', id, x: p.x, y, z: p.z, ry: p.ry, s: p.s }, ws);
     } else if (m.t === 'area' && players.has(id)) {
@@ -149,7 +151,11 @@ wss.on('connection', (ws, req) => {
         const used = new Set([...players.values()].filter(other => other.ride === m.ride).map(other => other.rideSeat));
         const seat = Array.from({ length: capacity }, (_, i) => i).find(i => !used.has(i));
         if (seat === undefined) send(ws, { t: 'note', text: 'All seats on this ride are occupied.' });
-        else { p.ride = m.ride; p.rideSeat = seat; send(ws, { t: 'ride', ride: p.ride, seat }); }
+        else {
+          p.ride = m.ride; p.rideSeat = seat;
+          if (p.userId) accounts.recordDailyAttraction(p.userId, m.ride);
+          send(ws, { t: 'ride', ride: p.ride, seat });
+        }
       } else send(ws, { t: 'note', text: 'Ride unavailable: approach an open entrance without carrying a crate.' });
     } else if (m.t === 'device' && players.has(id)) {
       if (DEVICES.includes(m.dev)) players.get(id).dev = m.dev;
@@ -159,9 +165,15 @@ wss.on('connection', (ws, req) => {
       broadcast({ t: 'avatar', id, name: p.name, avatar: p.avatar }, ws);
     } else if (m.t === 'emote' && players.has(id) && EMOTES.includes(m.e)) {
       const p = players.get(id);
+      if (p.userId && m.e === 'dance' && !p.down) accounts.recordDailyCreativeActivity(p.userId, m.e);
       p.emoteGreet = ['wave', 'bow', 'namaste', 'handshake', 'nod'].includes(m.e);
       if (m.e === 'beckon' && !p.down) world.beckon(p);
       broadcast({ t: 'emote', id, e: m.e }, ws);
+    } else if (m.t === 'attraction' && players.has(id) && ['game', 'sport'].includes(m.attraction)) {
+      const p = players.get(id);
+      if (p.userId && !p.down && !crates.list.some(c => c.by === p.id) && nearbyFacility(m.attraction, p)) {
+        accounts.recordDailyAttraction(p.userId, m.attraction);
+      }
     } else if (m.t === 'crate' && players.has(id)) {
       const c = crates.push(players.get(id), m.id, Number(m.x), Number(m.z));
       const cur = c || crates.get(m.id);

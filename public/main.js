@@ -413,6 +413,7 @@ function start(name) {
     if (action === 'climb') { me.position.set(LADDER.x, 0, LADDER.z - 0.4); me.rotation.y = 0; vy = 0; }
     if (facility && !['game', 'sport'].includes(action)) activityUntil = performance.now() + 4000;
     if (action === 'game' || action === 'sport') {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'attraction', attraction: action }));
       challenge = { action, started: performance.now() };
       $('challengeText').textContent = action === 'game' ? 'Target game' : 'Ball game';
       $('challenge').style.display = 'block';

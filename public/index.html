@@ -38,6 +38,8 @@
  #activityPanel button{padding:7px;margin:3px}
  #challenge meter{width:200px}
  #armbandButton{position:fixed;right:8px;top:160px;z-index:4;display:none}
+ #voiceControls{position:fixed;left:8px;top:110px;z-index:4;display:none;background:#000b;border-radius:8px;padding:4px;max-width:230px;font-size:12px}
+ #voiceControls button{font-size:13px;padding:6px;margin:2px}
  #armband{display:none;position:fixed;inset:5vh 5vw;z-index:7;background:#1b1f3a;border:2px solid #ffd23f;border-radius:16px;padding:16px;overflow:auto;max-width:800px;margin:auto;box-shadow:0 4px 30px #000b}
  #armband.open{display:block}
  #armband h2,#armband h3{margin:8px 0}
@@ -67,6 +69,7 @@
 <input id="chat" placeholder="Say something + Enter" maxlength="120">
 <div id="park">🧹 Cleanliness <b id="cl">100</b>% · <span id="rd">Rides: all running</span></div>
 <button id="activities" style="display:none">Activities</button>
+<div id="voiceControls"><button id="voiceListen" aria-pressed="false">Enable voice</button><button id="voiceMic" aria-pressed="false" disabled>Turn microphone on</button><div id="voiceStatus" aria-live="polite">Voice off.</div></div>
 <div id="rideSafetyControls" aria-live="polite">
  <strong id="rideSafetyTitle"></strong>
  <button id="rideEmergency">Emergency stop / summon response</button>
@@ -88,7 +91,7 @@
   <section><h3>Activity &amp; scavenger hunt</h3><p>Visit the Ferris wheel, carousel, and target game entrances to collect stamps.</p><div id="armbandHunt"></div><p id="armbandStats"></p><div id="armbandHistory"></div></section>
   <section class="arm-wide"><h3>Player actions &amp; emotions</h3>
    <p>These controls affect your avatar in the park simulation. Fatigue, injury and chat can temporarily override your selected mood.</p>
-   <label>Avatar mood <select id="armbandMood"><option>neutral</option><option>happy</option><option>excited</option><option>sad</option><option>angry</option><option>tired</option><option>nervous</option></select></label>
+   <label>Avatar mood <select id="armbandMood"><option>neutral</option><option>happy</option><option>excited</option><option>surprised</option><option>sad</option><option>angry</option><option>tired</option><option>nervous</option></select></label>
    <button id="armbandMoodApply">Set mood</button><span id="armbandMoodStatus"></span>
    <label>Emote <select id="armbandEmote"><option value="wave">Wave</option><option value="bow">Bow</option><option value="namaste">Namaste</option><option value="handshake">Handshake</option><option value="nod">Nod</option><option value="cheer">Cheer</option><option value="dance">Dance</option><option value="point">Point</option><option value="shrug">Shrug</option><option value="stretch">Stretch</option><option value="belly">Belly laugh</option><option value="shakeHead">Shake head</option><option value="fist">Fist pump</option><option value="beckon">Beckon</option><option value="clap">Clap</option></select></label>
    <button id="armbandEmoteApply">Play emote</button>

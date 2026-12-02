@@ -40,7 +40,7 @@ export const OPTIONS = {
   nose: ['none', 'small', 'wide', 'straight', 'upturned'],
   faceFeature: ['none', 'freckles', 'beard']
 };
-export const MOODS = ['neutral', 'happy', 'excited', 'sad', 'angry', 'tired', 'nervous'];
+export const MOODS = ['neutral', 'happy', 'excited', 'surprised', 'sad', 'angry', 'tired', 'nervous'];
 export const CULTURES = ['wave', 'bow', 'namaste', 'handshake', 'nod'];
 export const INTERESTS = ['thrill', 'food', 'games', 'relaxing'];
 export const EMOTES = { wave: '👋', bow: '🙇', namaste: '🙏', handshake: '🤝', cheer: '🎉', dance: '💃', point: '👉', shrug: '🤷', nod: '🙂', stretch: '🥱', belly: '😋', shakeHead: '🫨', fist: '✊', beckon: '🫴', clap: '👏' };
@@ -130,6 +130,15 @@ export function buildAvatar(input, eyeEnvironment = null) {
     vertices.setXYZ(i, vertices.getX(i) * jawWidth, y - 0.07 * (chinSize - 1) * lower, vertices.getZ(i) + 0.06 * (chinSize - 1) * lower);
   }
   headGeometry.computeVertexNormals();
+  const jawGeometry = headGeometry.clone(), jawVertices = jawGeometry.attributes.position;
+  for (let i = 0; i < jawVertices.count; i++) {
+    const lower = clamp((1.65 - (vertices.getY(i) + 1.7)) / 0.13, 0, 1);
+    jawVertices.setY(i, vertices.getY(i) - 0.045 * lower);
+    jawVertices.setZ(i, vertices.getZ(i) - 0.012 * lower);
+  }
+  jawGeometry.computeVertexNormals();
+  headGeometry.morphAttributes.position = [jawVertices];
+  headGeometry.morphAttributes.normal = [jawGeometry.attributes.normal];
   const head = add(HI, headGeometry, skin, 0, 1.7, 0); head.name = 'head';
   const earGeometry = new THREE.SphereGeometry(1, 20, 16), earVertices = earGeometry.attributes.position;
   for (let i = 0; i < earVertices.count; i++) {
@@ -236,8 +245,12 @@ export function buildAvatar(input, eyeEnvironment = null) {
   upperLip.name = 'upperLip';
   const lowerLip = add(mouth, new THREE.TubeGeometry(lipCurve([[-0.05, 0, 0], [-0.025, 0.005, 0.001], [0, 0.009, 0.002], [0.025, 0.005, 0.001], [0.05, 0, 0]]), 24, 0.007, 8), lips, 0, 0, 0);
   lowerLip.name = 'lowerLip';
-  add(mouth, new THREE.TubeGeometry(lipCurve([[-0.045, 0, 0.002], [0, 0.015, 0.003], [0.045, 0, 0.002]]), 16, 0.002, 6), dark, 0, 0, 0);
-  for (const [n, sx] of [['browL', -1], ['browR', 1]]) { const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.014, 0.014), dark); b2.name = n; b2.position.set(sx * 0.09, 1.78, 0.25); HI.add(b2); }
+  const mouthLine = add(mouth, new THREE.TubeGeometry(lipCurve([[-0.045, 0, 0.002], [0, 0.015, 0.003], [0.045, 0, 0.002]]), 16, 0.002, 6), dark, 0, 0, 0);
+  mouthLine.name = 'mouthLine';
+  const cavity = add(mouth, new THREE.CircleGeometry(1, 24), dark, 0, 0, 0.001);
+  cavity.name = 'mouthCavity'; cavity.visible = false;
+  const brows = mat(a.hair, 0.9);
+  for (const [n, sx] of [['browL', -1], ['browR', 1]]) { const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.014, 0.014), brows); b2.name = n; b2.position.set(sx * 0.09, 1.78, 0.25); HI.add(b2); }
   const sweat = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), new THREE.MeshStandardMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.85 })); sweat.name = 'sweat'; sweat.position.set(0.2, 1.8, 0.14); sweat.visible = false; HI.add(sweat);
   for (const s of [-1, 1]) {
     const line = add(HI, new THREE.BoxGeometry(0.055, 0.004, 0.004), dark, s * 0.085, 1.72, 0.27);
@@ -304,7 +317,7 @@ export function buildAvatar(input, eyeEnvironment = null) {
 }
 
 const parts = g => g.userData.parts || (g.userData.parts = {
-  ...Object.fromEntries(['body', 'waist', 'headPivot', 'armL', 'armR', 'elbowL', 'elbowR', 'handL', 'handR', 'legL', 'legR', 'kneeL', 'kneeR', 'mouth', 'browL', 'browR', 'sweat', 'eatProp', 'drinkProp'].map(n => [n, g.getObjectByName(n)])),
+  ...Object.fromEntries(['body', 'waist', 'headPivot', 'head', 'beard', 'armL', 'armR', 'elbowL', 'elbowR', 'handL', 'handR', 'legL', 'legR', 'kneeL', 'kneeR', 'mouth', 'upperLip', 'lowerLip', 'mouthLine', 'mouthCavity', 'browL', 'browR', 'sweat', 'eatProp', 'drinkProp'].map(n => [n, g.getObjectByName(n)])),
   lids: g.getObjectsByProperty('name', 'sleepLid'),
   eyelids: g.getObjectsByProperty('name', 'eyelid'),
   corneas: g.getObjectsByProperty('name', 'cornea'),
@@ -312,9 +325,28 @@ const parts = g => g.userData.parts || (g.userData.parts = {
 });
 const PI = Math.PI;
 
+function blinkAmount(body, t, paused) {
+  let blink = body.userData.blink;
+  if (!blink || t < blink.last) {
+    const seed = (body.id * 0.61803398875) % 1;
+    blink = body.userData.blink = { seed, next: t + 2.8 + seed * 2, count: 0, last: t };
+  }
+  blink.last = t;
+  if (paused) { blink.next = t + 2.8 + blink.seed * 2; return 0; }
+  const elapsed = t - blink.next;
+  if (elapsed >= 0.23) {
+    blink.count++;
+    const variation = (blink.seed + blink.count * 0.38196601125) % 1;
+    blink.next = t + 2.8 + variation * 2;
+    return 0;
+  }
+  if (elapsed < 0) return 0;
+  return elapsed < 0.09 ? elapsed / 0.09 : 1 - (elapsed - 0.09) / 0.14;
+}
+
 // Full-body pose: gait, posture, mood, temperature, fatigue, injury, carrying and emotes.
 // s: {moving, speed, sprint, mood, tired(0-1), temp('cold'|'hot'|''), hurt, carry, push, stumble(0-1), look, emote, et,
-//     slope (rise per metre along travel), sway (0-1 instability), calm (reduced motion)}
+//     slope (rise per metre along travel), sway (0-1 instability), calm (reduced motion), speech (width/open/jaw)}
 export function animateAvatar(g, t, s = {}) {
   const P = parts(g), mood = s.mood || 'neutral', tired = s.tired || 0;
   if (!P.body) return;
@@ -393,6 +425,10 @@ export function animateAvatar(g, t, s = {}) {
   else if (s.activity === 'sport') lR = -0.4 - Math.max(0, Math.sin(t * 5)) * 0.7;
   else if (s.activity === 'game') { aR = -1.2 + Math.sin(t * 4) * 0.4; elbowR = -0.4; }
   else if (s.jumping) { aL = aR = -1.5; elbowL = elbowR = -0.4; lL = lR = -0.35; kneeL = kneeR = 0.75; }
+  if (!s.calm && !s.moving && !s.activity && !gesturing && !s.jumping) {
+    const idle = Math.sin(t * 1.1 + P.body.id * 0.3);
+    hz += idle * 0.018; bz += idle * 0.008;
+  }
   P.armL.rotation.set(aL, 0, aLz); P.armR.rotation.set(aR, 0, aRz);
   P.armL.position.y = P.armR.position.y = 1.42 + shoulderLift;
   P.elbowL.rotation.x = clamp(elbowL, -2.2, 0); P.elbowR.rotation.x = clamp(elbowR, -2.2, 0);
@@ -414,8 +450,14 @@ export function animateAvatar(g, t, s = {}) {
   P.body.rotation.set(['lie', 'sleep', 'crawl', 'swim'].includes(s.activity) ? PI / 2 : 0, 0, 0); P.body.position.y = bob;
   P.waist.rotation.set(clamp(lean, -0.6, 1), 0, bz + shake);
   P.headPivot.rotation.set(hx, hy, hz);
-  const openness = s.activity === 'sleep' ? 0 : P.body.userData.eyelidOpenness;
-  for (const eye of P.eyes) { eye.position.x = eye.userData.baseX + clamp(look * 0.015, -0.017, 0.017); eye.visible = openness > 0; }
+  const blinking = blinkAmount(P.body, t, s.calm || s.activity === 'sleep');
+  const openness = s.activity === 'sleep' ? 0 : P.body.userData.eyelidOpenness * (1 - blinking);
+  const idleGaze = s.calm || s.activity === 'sleep' ? 0 : (1 - Math.min(1, Math.abs(look) * 10)) * Math.sin(t * 0.7 + P.body.id * 0.4);
+  for (const eye of P.eyes) {
+    eye.position.x = eye.userData.baseX + clamp(look * 0.015 + idleGaze * 0.004, -0.017, 0.017);
+    eye.position.y = 1.72 + idleGaze * 0.002;
+    eye.visible = openness > 0;
+  }
   P.eyelids.forEach(lid => { lid.morphTargetInfluences[0] = 1 - openness; });
   P.lids.forEach(lid => { lid.visible = openness === 0; });
   P.corneas.forEach(cornea => { cornea.visible = openness > 0; });
@@ -424,14 +466,30 @@ export function animateAvatar(g, t, s = {}) {
 
   const m = P.mouth, bl = P.browL, br = P.browR;
   m.visible = true;
-  bl.visible = br.visible = mood !== 'neutral' || !P.body.userData.hasFace;
+  bl.visible = br.visible = true;
   const smile = mood === 'happy' || mood === 'excited' || mood === 'neutral';
   m.rotation.z = smile ? PI : 0;
   m.scale.set(mood === 'excited' ? 1.3 : 1, mood === 'tired' || mood === 'nervous' ? 0.25 : mood === 'excited' ? 1.4 : 1, 1);
   m.position.y = smile ? 1.665 : 1.635;
+  const speech = s.speech || (mood === 'surprised' ? { width: 0.65, open: 0.48, jaw: 0.35 } : null);
+  const opening = speech ? clamp(speech.open, 0, 1) : 0, jaw = speech ? clamp(speech.jaw, 0, 1) : 0;
+  P.head.morphTargetInfluences[0] = jaw;
+  if (P.beard) P.beard.position.y = 1.66 - jaw * 0.025;
+  P.mouthCavity.visible = !!speech && opening > 0.01;
+  P.mouthLine.visible = !speech || opening <= 0.01;
+  P.upperLip.position.set(0, 0, 0); P.lowerLip.position.set(0, 0, 0);
+  P.lowerLip.scale.y = 1;
+  if (speech) {
+    m.rotation.z = 0; m.position.y = 1.64 - jaw * 0.01;
+    m.scale.set(clamp(speech.width, 0.4, 1.4), 1, 1);
+    P.upperLip.position.set(0, opening * 0.022 - 0.006, 0.004);
+    P.lowerLip.position.set(0, -opening * 0.022 + 0.006, 0.004);
+    P.lowerLip.scale.y = -1;
+    P.mouthCavity.scale.set(0.046, opening * 0.027, 1);
+  }
   bl.rotation.z = mood === 'angry' ? -0.45 : mood === 'sad' || mood === 'nervous' ? 0.4 : 0;
   br.rotation.z = -bl.rotation.z;
-  bl.position.y = br.position.y = 1.78 + (mood === 'excited' || mood === 'nervous' ? 0.02 : 0) - (mood === 'tired' ? 0.015 : 0);
+  bl.position.y = br.position.y = 1.78 + (mood === 'surprised' ? 0.035 : mood === 'excited' || mood === 'nervous' ? 0.02 : 0) - (mood === 'tired' ? 0.015 : 0);
   P.sweat.visible = s.temp === 'hot';
   if (P.sweat.visible) P.sweat.position.y = 1.82 - ((t * 0.7) % 1) * 0.25;
 }

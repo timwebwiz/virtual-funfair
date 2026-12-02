@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { buildAvatar, defaultAvatar, animateAvatar } from '../public/avatar.js';
 import { buildAnatomy } from '../public/anatomy.js';
 import { createEyeReflections } from '../public/eye-reflections.js';
+import { createSpeech, speechAt } from '../public/speech.js';
+import { voiceShape } from '../public/voice.js';
 
 test('eye colour is rendered on avatars without a photo and animation still works', () => {
   const avatar = buildAvatar({ ...defaultAvatar(), eyes: '#123456' });
@@ -139,6 +141,49 @@ test('eyelids cover the eyes progressively and sleep restores the selected openn
   }
 });
 
+test('avatars blink independently, respecting selected openness, sleep and reduced motion', () => {
+  const first = buildAvatar({ hairStyle: 'bald', eyelidOpenness: 0.5 });
+  const second = buildAvatar({ hairStyle: 'bald', eyelidOpenness: 0.5 });
+  const lid = model => model.getObjectByName('eyelid').morphTargetInfluences[0];
+  let firstBlinked = false, secondBlinked = false, different = false, reopened = false;
+  for (let t = 0; t < 12; t += 0.02) {
+    animateAvatar(first, t); animateAvatar(second, t);
+    if (lid(first) > 0.7) firstBlinked = true;
+    if (lid(second) > 0.7) secondBlinked = true;
+    if (Math.abs(lid(first) - lid(second)) > 0.1) different = true;
+    if (firstBlinked && lid(first) === 0.5) reopened = true;
+  }
+  assert.ok(firstBlinked && secondBlinked && different && reopened);
+  animateAvatar(first, 13, { activity: 'sleep' });
+  assert.equal(lid(first), 1);
+  animateAvatar(first, 14, { calm: true });
+  assert.equal(lid(first), 0.5);
+  for (let t = 14; t < 20; t += 0.05) {
+    animateAvatar(first, t, { calm: true });
+    assert.equal(lid(first), 0.5);
+  }
+  const closed = buildAvatar({ hairStyle: 'bald', eyelidOpenness: 0 });
+  animateAvatar(closed, 0); animateAvatar(closed, 10);
+  assert.equal(lid(closed), 1);
+  assert.ok(closed.getObjectsByProperty('name', 'eyeGaze').every(eye => !eye.visible));
+});
+
+test('eyebrows match customized hair color and remain expressive on photo faces', t => {
+  t.mock.method(THREE.TextureLoader.prototype, 'load', () => new THREE.Texture());
+  for (const hair of ['#e1c276', '#233445']) {
+    const model = buildAvatar({ face: 'data:image/jpeg;base64,photo', hair, hairStyle: 'long' });
+    const left = model.getObjectByName('browL'), right = model.getObjectByName('browR');
+    assert.equal(left.material.color.getHexString(), hair.slice(1));
+    assert.equal(right.material.color.getHexString(), hair.slice(1));
+    animateAvatar(model, 1, { mood: 'neutral' });
+    assert.ok(left.visible && right.visible);
+    animateAvatar(model, 2, { mood: 'angry' });
+    assert.ok(left.rotation.z < 0 && right.rotation.z > 0);
+    animateAvatar(model, 3, { mood: 'surprised' });
+    assert.ok(left.position.y > 1.8 && right.position.y > 1.8);
+  }
+});
+
 test('modeled lips remain visible on neutral photo faces', t => {
   t.mock.method(THREE.TextureLoader.prototype, 'load', () => new THREE.Texture());
   const model = buildAvatar({ face: 'data:image/jpeg;base64,photo', usePhoto: true });
@@ -197,9 +242,25 @@ test('eye gaze moves within the eyes on photo and non-photo avatars', t => {
     assert.ok(model.getObjectByName('headPivot').rotation.y > 0);
     animateAvatar(model, 2, { look: -1.2 });
     for (const eye of eyes) assert.ok(eye.position.x < eye.userData.baseX);
-    animateAvatar(model, 3, {});
+    animateAvatar(model, 3, { calm: true });
     for (const eye of eyes) assert.equal(eye.position.x, eye.userData.baseX);
   }
+});
+
+test('idle gaze and body movement are subtle and respect reduced motion', () => {
+  const model = buildAvatar({ hairStyle: 'bald' }), eyes = model.getObjectsByProperty('name', 'eyeGaze');
+  const head = model.getObjectByName('headPivot'), waist = model.getObjectByName('waist');
+  let moved = false;
+  for (let t = 0; t < 3; t += 0.2) {
+    animateAvatar(model, t, { mood: 'neutral' });
+    assert.ok(eyes.every(eye => Math.abs(eye.position.x - eye.userData.baseX) <= 0.0041));
+    if (Math.abs(head.rotation.z) > 0.005 && Math.abs(waist.rotation.z) > 0.002) moved = true;
+  }
+  assert.ok(moved);
+  animateAvatar(model, 3, { mood: 'neutral', calm: true });
+  assert.equal(head.rotation.z, 0);
+  assert.equal(waist.rotation.z, 0);
+  assert.ok(eyes.every(eye => eye.position.x === eye.userData.baseX && eye.position.y === 1.72));
 });
 
 test('head, shoulder and hand gestures animate and return to rest', () => {
@@ -238,6 +299,43 @@ test('emotional states change facial expression and posture', () => {
   animateAvatar(model, 1, { mood: 'sad' });
   assert.ok(waist.rotation.x > 0);
   assert.ok(brow.rotation.z > 0);
+  animateAvatar(model, 1, { mood: 'surprised' });
+  assert.ok(brow.position.y > 1.8);
+  assert.ok(model.getObjectByName('mouthCavity').visible);
+});
+
+test('speech moves lips and deforms the chin while retaining emotion and restoring rest', () => {
+  const model = buildAvatar({ chinShape: 'square', faceFeature: 'beard' });
+  const head = model.getObjectByName('head'), mouth = model.getObjectByName('mouth');
+  const chin = head.geometry.attributes.position, jaw = head.geometry.morphAttributes.position[0];
+  const bottom = Array.from({ length: chin.count }, (_, i) => i).reduce((a, b) => chin.getY(a) < chin.getY(b) ? a : b);
+  assert.ok(jaw.getY(bottom) < chin.getY(bottom));
+  animateAvatar(model, 1, { mood: 'angry', speech: { width: 0.55, open: 0.6, jaw: 0.5 } });
+  assert.equal(head.morphTargetInfluences[0], 0.5);
+  assert.equal(mouth.scale.x, 0.55);
+  assert.ok(model.getObjectByName('mouthCavity').visible);
+  assert.ok(model.getObjectByName('lowerLip').position.y < model.getObjectByName('upperLip').position.y);
+  assert.ok(model.getObjectByName('beard').position.y < 1.66);
+  assert.ok(model.getObjectByName('browL').rotation.z < 0);
+  animateAvatar(model, 2, { mood: 'happy' });
+  assert.equal(head.morphTargetInfluences[0], 0);
+  assert.equal(model.getObjectByName('beard').position.y, 1.66);
+  assert.equal(model.getObjectByName('mouthCavity').visible, false);
+  assert.equal(model.getObjectByName('lowerLip').scale.y, 1);
+  assert.equal(mouth.rotation.z, Math.PI);
+});
+
+test('NPC text shapes vary with spelling and microphone shapes respond to sound', () => {
+  const round = createSpeech('oo', 1000), wide = createSpeech('ee', 1000), closed = createSpeech('m', 1000);
+  assert.ok(speechAt(round, 1100).width < speechAt(wide, 1100).width);
+  assert.ok(speechAt(round, 1100).open > speechAt(wide, 1100).open);
+  assert.equal(speechAt(closed, 1060).open, 0);
+  assert.equal(speechAt(round, 1200), null);
+  assert.equal(speechAt(createSpeech('', 0), 0), null);
+  const capped = createSpeech('a '.repeat(100), 0, 3.8);
+  assert.ok(capped.duration <= 3.8);
+  assert.equal(voiceShape(0, 0, 0), null);
+  assert.ok(voiceShape(0.1, 100, 10).width < voiceShape(0.1, 10, 100).width);
 });
 
 test('jointed limbs flex in plausible directions and reset after walking and sitting', () => {

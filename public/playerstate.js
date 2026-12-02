@@ -54,9 +54,10 @@ export function feelTemp(clockMin, weather) {
 export function moodFromChat(text) {
   const t = String(text);
   if (/(:\)|:-\)|😀|😊|haha|lol|yay)/i.test(t)) return 'happy';
+  if (/(:-?o|😮|😲|surprised)/i.test(t)) return 'surprised';
   if (/(!!!|wow|awesome|amazing|🎉)/i.test(t)) return 'excited';
-  if (/(:\(|:-\(|😢|sad|miss)/i.test(t)) return 'sad';
   if (/(>:\(|😠|angry|hate|ugh)/i.test(t)) return 'angry';
+  if (/(:\(|:-\(|😢|sad|miss)/i.test(t)) return 'sad';
   if (/(tired|sleepy|exhausted)/i.test(t)) return 'tired';
   if (/(scared|nervous|worried|help)/i.test(t)) return 'nervous';
   return null;

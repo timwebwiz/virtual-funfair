@@ -11,7 +11,11 @@ Customize skull size and shape, chin size and shape, eye size, nose and ear size
 
 Eyes have glossy corneas that reflect the nearby scene and lights, and the animated mouth has modeled lips, including on photo faces. Reflections are a periodically refreshed, low-resolution approximation shared by avatars around the local player, not individual real-time reflections.
 
-The **Eyelids** slider sets the eyes anywhere from closed to fully open. Sleep closes them temporarily and restores the chosen setting afterward.
+Use **Enable voice** to hear other participants, then **Turn microphone on** to transmit to everyone with voice enabled. Voice is off by default; turn the microphone or voice off to stop capture. Microphone access requires browser permission and HTTPS (or localhost). Audio is relayed through the game server, not recorded by the game, and is audible park-wide to voice-enabled players. Use headphones to limit feedback.
+
+Player lips and jaw react to microphone audio; NPC speech bubbles use approximate English spelling-based mouth shapes. Audio-driven shapes are estimates from loudness and frequency, not phoneme recognition, so they cannot reliably match individual words or phonemes. The photo itself remains static beneath the modeled face. Choose surprised, happy, angry, sad and other moods in the customizer or armband.
+
+The **Eyelids** slider sets the eyes anywhere from closed to fully open. Avatars blink and make small idle eye movements, while sleep closes the eyes and restores the chosen setting afterward. Reduced-motion mode suppresses the extra idle motion and blinks. Eyebrows match the selected hair color, including on photo faces.
 
 Use the 😀/X emote menu to wave, nod, shake your head, shrug, point, make a fist, beckon or clap. Q shakes your head and K makes a fist; pointing follows your facing direction. Beckoning can invite a nearby available visitor NPC to approach; other players choose how to respond. Avatars look toward nearby players or NPCs, with eye gaze and head direction shared with other players.
 

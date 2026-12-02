@@ -7,7 +7,7 @@ export const PLACES = [
 ];
 export const HUNT = ['wheel', 'carousel', 'game'];
 const ITEMS = { snack: { label: 'Pretend snack', cost: 3 }, drink: { label: 'Pretend drink', cost: 2 } };
-const MOODS = ['neutral', 'happy', 'excited', 'sad', 'angry', 'tired', 'nervous'];
+const MOODS = ['neutral', 'happy', 'excited', 'surprised', 'sad', 'angry', 'tired', 'nervous'];
 const place = id => PLACES.find(p => p.id === id);
 const CATEGORIES = ['itinerary', 'feedback', 'park', 'wellness'];
 const PRIORITIES = ['low', 'normal', 'high'];

@@ -355,7 +355,7 @@ function start(name) {
       if (m.angles) { wheel.rotation.z = m.angles[0]; carousel.rotation.y = m.angles[1]; }
       $('cl').textContent = m.cl; { const names = ['ferris wheel', 'carousel'], f = rideFault.map((v, i) => v ? names[i] + (v === 2 ? ' (MAJOR FAULT)' : ' (closed)') : null).filter(Boolean); $('rd').textContent = f.length ? 'Closed: ' + f.join(', ') : 'Rides: all running'; $('rd').style.color = f.length ? '#ffb347' : ''; } $('hud').dataset.alert = m.a;
       const live = new Set();
-      m.n.forEach(s => { const o = npcs.get(s.id); if (!o) return; live.add(s.id); const u = o.g.userData; if (!o.init) { o.g.position.set(s.x, 0, s.z); o.init = true; } Object.assign(u, { tx: s.x, tz: s.z, try: s.r, moving: s.m, siren: s.e }); if (s.g && s.g !== o.gest) o.emote = { e: s.g, at: performance.now() }; o.gest = s.g; setBubble(o.b, s.s); setDown(o.g, s.d); });
+      m.n.forEach(s => { const o = npcs.get(s.id); if (!o) return; live.add(s.id); const u = o.g.userData; if (!o.init) { o.g.position.set(s.x, 0, s.z); o.init = true; } Object.assign(u, { tx: s.x, tz: s.z, try: s.r, moving: s.m, siren: s.e, mood: s.mo, activity: s.ac, hurt: s.h, tired: s.tr, sprint: s.sp, speed: s.v }); if (s.g && s.g !== o.gest) o.emote = { e: s.g, at: performance.now() }; o.gest = s.g; setBubble(o.b, s.s); setDown(o.g, s.d); });
       npcs.forEach((o, id) => { if (!live.has(id)) { scene.remove(o.g); npcs.delete(id); } });
     }
     else if (m.t === 'radio') { const r = $('radio'), d = document.createElement('div'); d.textContent = `${m.from}: ${m.text}`; r.appendChild(d); while (r.children.length > 7) r.removeChild(r.children[1]); }
@@ -629,7 +629,20 @@ function start(name) {
       const g = o.g, u = g.userData, d = Math.hypot(u.tx - g.position.x, u.tz - g.position.z);
       g.position.x += (u.tx - g.position.x) * 0.25; g.position.z += (u.tz - g.position.z) * 0.25;
       if (u.role === 'ambulance') { turn(g, u.try, 0.15); (u.lights || []).forEach((l, i) => l.material.emissiveIntensity = u.siren && Math.sin(t * 14 + i * Math.PI) > 0 ? 3 : 0); }
-      else { turn(g, u.try, 0.2); animateAvatar(g, t, { moving: u.moving && d > 0.02, carry: [...crates.values()].some(c => c.userData.by === 'n' + o.id), calm: dev.reduceMotion, hair, ...(u.moving && d > 0.02 ? {} : emoteState(o.emote, performance.now())) }); }
+      else {
+        turn(g, u.try, 0.2);
+        const dx = me.position.x - g.position.x, dz = me.position.z - g.position.z, near = Math.hypot(dx, dz) < 8;
+        let face = Math.atan2(dx, dz) - g.rotation.y;
+        face = near && !u.down ? THREE.MathUtils.clamp(Math.atan2(Math.sin(face), Math.cos(face)), -1.2, 1.2) : 0;
+        u.look = (u.look || 0) + (face - (u.look || 0)) * Math.min(1, dt * 5);
+        const moving = u.moving && d > 0.02 && !u.down;
+        animateAvatar(g, t, {
+          moving, speed: (u.sprint ? 11 : 8) * (u.speed || 1), sprint: u.sprint, mood: u.mood, tired: u.tired,
+          hurt: u.hurt || u.down, carry: [...crates.values()].some(c => c.userData.by === 'n' + o.id),
+          look: u.look, activity: u.activity, calm: dev.reduceMotion, hair,
+          ...(!moving ? emoteState(o.emote, performance.now()) : {})
+        });
+      }
       g.position.y = heightAt(g.position.x, g.position.z) + (u.down ? 0.25 : 0);
     });
     const night = clockMin < 360 || clockMin > 1200, dusk = (clockMin > 1020 && clockMin <= 1200) || (clockMin >= 360 && clockMin < 480);

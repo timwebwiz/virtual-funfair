@@ -10,16 +10,29 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
     $('accountLogout').hidden = !email;
     document.querySelectorAll('[data-checkout]').forEach(button => { button.disabled = !email; });
     document.querySelectorAll('[data-pass-buy]').forEach(button => { button.disabled = !email; });
+    $('exchangeTokens').disabled = !email;
     if (!email) {
       $('tokenBalance').textContent = 'Sign in to see your token balance.';
       $('ticketBalance').textContent = 'Sign in to see your ticket balance.';
+      $('dailyRewardStatus').textContent = 'Sign in to track daily rewards.';
       $('passInventory').textContent = 'Guest inventory: 1 full-day pass and 1 area-day pass.';
       $('passCurrentArea').textContent = 'Guest destinations are available for this visit; sign in to save purchased passes.';
     }
   };
   const showBalances = data => {
-    $('tokenBalance').textContent = `${data.balance} purchased virtual tokens`;
-    $('ticketBalance').textContent = `${data.ticketBalance} purchased virtual tickets`;
+    $('tokenBalance').textContent = `${data.balance} virtual tokens`;
+    $('ticketBalance').textContent = `${data.ticketBalance} virtual tickets`;
+  };
+  const showDailyRewards = data => {
+    if (!data.dailyRewards) return;
+    const rewards = data.dailyRewards;
+    const explore = rewards.attractions.awarded
+      ? 'Earned 20 tokens for exploring five attractions'
+      : `Explore five different attractions: ${rewards.attractions.visited}/${rewards.attractions.required} (20 tokens)`;
+    const creative = rewards.creative.awarded
+      ? 'Earned 20 tokens for the daily creative activity'
+      : 'Use the dance emote for the daily creative activity (20 tokens)';
+    $('dailyRewardStatus').textContent = `${explore}. ${creative}.`;
   };
   const showPasses = data => {
     if (!data.passes) return;
@@ -40,6 +53,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
     revision = data.revision;
     if (data.state) replace(data.state);
     showBalances(data);
+    showDailyRewards(data);
     showPasses(data);
   }
   async function adopt(data) {
@@ -47,7 +61,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
     generation++; pending = null; email = data.email; accountUI();
     if (data.state) useServer(data);
     else {
-      revision = 0; showBalances(data); showPasses(data);
+      revision = 0; showBalances(data); showDailyRewards(data); showPasses(data);
       pending = snapshot(); await flush();
     }
     status(`Signed in as ${email}. Armband sync enabled.`);
@@ -85,7 +99,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
       if (busy || syncing || pending) return;
       if (email !== data.email) await adopt(data);
       else if (data.revision !== revision) { useServer(data); status('Armband refreshed from your account.'); }
-      else { showBalances(data); showPasses(data); }
+      else { showBalances(data); showDailyRewards(data); showPasses(data); }
     } catch (error) {
       if (error.status === 401 && email) { generation++; email = null; pending = null; replace(null); accountUI(); status('Session expired. Sign in again.'); }
       else if (!email) status(error.status === 401 ? 'Sign in to sync your armband.' : 'Accounts unavailable. Anonymous play still works.');
@@ -128,6 +142,18 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
           method: 'POST',
           body: JSON.stringify({ email, kind, currency, area: $('passArea').value })
         });
+        $('exchangeTokens').onclick = async () => {
+          $('exchangeTokens').disabled = true;
+          try {
+            const data = await request('/api/wallet/exchange', {
+              method: 'POST',
+              body: JSON.stringify({ email, tickets: Number($('exchangeTicketAmount').value) })
+            });
+            showBalances(data); showDailyRewards(data);
+            $('exchangeStatus').textContent = 'Tokens exchanged for tickets.';
+          } catch (error) { $('exchangeStatus').textContent = error.message; }
+          finally { accountUI(); }
+        };
         showBalances(data); showPasses(data);
         $('passStatus').textContent = 'Pass purchased and added to your inventory.';
       } catch (error) { $('passStatus').textContent = error.message; }

@@ -1,4 +1,4 @@
-// Server-authoritative NPC simulation: security, medics, visitors, ambulance.
+// Server-authoritative NPC simulation: security, medics, ride operators, visitors, ambulance.
 import { empathyMethods } from './empathy.js';
 import { findPath, isBlocked, STATIONS, HOSPITAL, HOSP_DOOR, AMB_BAY, DEPOT, front } from './nav.js';
 import { maintMethods } from './maint.js';
@@ -15,12 +15,15 @@ const SPEED = { security: 3.2, medic: 3.6, visitor: 2.0, ambulance: 8, maintenan
 const NAMES = {
   visitor: ['Ava', 'Ben', 'Chloe', 'Dev', 'Eli', 'Fay', 'Gus', 'Hana', 'Ivan', 'Jo', 'Kai', 'Lena', 'Max', 'Nia', 'Omar', 'Pia', 'Quin', 'Rae', 'Sam', 'Tara', 'Uma', 'Vic', 'Wes', 'Zoe'],
   security: ['Officer Reyes', 'Officer Kim', 'Officer Novak'],
+  response: ['Responder Alvarez', 'Responder Morgan'],
   maintenance: ['Maint. Costa', 'Maint. Dubois', 'Maint. Ito', 'Maint. Mbeki', 'Maint. Petrov', 'Maint. Silva'],
+  operator: ['Operator Chen', 'Operator Patel', 'Operator Garcia', 'Operator Müller', 'Operator Adeyemi', 'Operator Nakamura', 'Operator Kim', 'Operator Silva'],
   medic: ['Medic Okafor', 'Medic Lindqvist', 'Medic Haddad', 'Medic Tanaka']
 };
 const LOOKS = {
   security: { skin: '#c68863', hair: '#111111', shirt: '#1d3557', pants: '#0b132b', vest: '#ffd400' },
   maintenance: { skin: '#d9a07a', hair: '#2b2118', shirt: '#ff8c00', pants: '#3b4a5a', vest: '#c6ff00', hat: '#ffd400' },
+  operator: { skin: '#d9a07a', hair: '#2b2118', shirt: '#176b87', pants: '#26384a', vest: '#ffd400', hat: '#f5f5f5' },
   medic: { skin: '#e0ac8c', hair: '#5a3a1a', shirt: '#f8f9fa', pants: '#2a9d8f', vest: '#e63946' }
 };
 const POSTS = [[0, 26], [-26, -22], [26, -12]]; // gate, ferris wheel, carousel
@@ -63,6 +66,7 @@ export class World {
     this.alert = 0; this.incidents = []; // {x,z,by,t}
     this.spawn('security', 'supervisor'); this.spawn('security', 'guard'); this.spawn('security', 'guard'); this.spawn('security', 'guard');
     this.spawn('security', 'patrol'); this.spawn('security', 'patrol');
+    this.spawn('security', 'response'); this.spawn('security', 'response');
     this.wasNight = false; this.statusT = 60; this.lastAlert = 0;
     this.stations = STATIONS.map(st => ({ ...st, supplies: 12 }));
     this.stations.forEach((_, i) => this.spawn('medic', 'station', i)); this.spawn('medic', 'roamer');
@@ -80,9 +84,9 @@ export class World {
   spawn(role, duty, station) {
     const [x, z] = role === 'maintenance' ? front(DEPOT, 9) : SPOTS.gate;
     const n = {
-      id: this.nextId++, role, name: duty === 'supervisor' ? 'Sgt. Alvarez' : role === 'medic' ? NAMES.medic[this.npcs.filter(o => o.role === 'medic').length % 4] : role === 'maintenance' ? NAMES.maintenance[(this.maintCount = (this.maintCount || 0) + 1) % 6] : pick(NAMES[role]),
+      id: this.nextId++, role, name: duty === 'supervisor' ? 'Sgt. Alvarez' : duty === 'response' ? NAMES.response[this.npcs.filter(o => o.duty === 'response').length % NAMES.response.length] : role === 'medic' ? NAMES.medic[this.npcs.filter(o => o.role === 'medic').length % 4] : role === 'maintenance' ? NAMES.maintenance[(this.maintCount = (this.maintCount || 0) + 1) % 6] : pick(NAMES[role]),
       spd: rnd(0.85, 1.15), station, kit: KIT, duty, post: duty === 'guard' ? POSTS[this.npcs.filter(o => o.duty === 'guard').length % POSTS.length] : null, senseT: 0,
-      look: randomLook(duty === 'supervisor' ? { ...LOOKS.security, vest: '#ff6b00' } : LOOKS[role] || {}, role === 'visitor'), x: x + rnd(-4, 4), z: z + rnd(-2, 2), ry: 0,
+      look: randomLook(duty === 'supervisor' ? { ...LOOKS.security, vest: '#ff6b00' } : duty === 'response' ? { ...LOOKS.security, vest: '#ffb000' } : LOOKS[role] || {}, role === 'visitor'), x: x + rnd(-4, 4), z: z + rnd(-2, 2), ry: 0,
       state: 'idle', tx: 0, tz: 0, wait: rnd(0, 3), target: null, down: false, say: '', sayT: 0, mood: role === 'visitor' ? 'happy' : 'neutral', cool: 0, pi: Math.floor(Math.random() * PATROL.length)
     };
     this.npcs.push(n); return n;
@@ -135,16 +139,17 @@ export class World {
     const secs = this.npcs.filter(n => n.role === 'security');
     for (const inc of this.incidents) {
       inc.units = inc.units.filter(u => this.npcs.includes(u));
-      const need = inc.kind === 'hazard' ? (inc.major ? 2 : 1) : inc.kind === 'violation' ? 1 : inc.kind === 'medical' ? 1 + (this.alert >= 2 ? 1 : 0) : 1 + (this.alert >= 2 ? 1 : 0);
+      const need = inc.kind === 'hazard' ? (inc.major || inc.drill ? 2 : 1) : inc.kind === 'violation' ? 1 : inc.kind === 'medical' ? 1 + (this.alert >= 2 ? 1 : 0) : 1 + (this.alert >= 2 ? 1 : 0);
       while (inc.units.length < need) {
         const busy = u => this.incidents.some(o => o.units.includes(u));
         let free = secs.filter(u => !busy(u) && u.duty !== 'supervisor');
         if (!free.length) free = secs.filter(u => !busy(u));
         if (!free.length) break;
-        free.sort((a, b) => dist(a, inc) - dist(b, inc));
+        free.sort((a, b) => Number(b.duty === 'response') - Number(a.duty === 'response') || dist(a, inc) - dist(b, inc));
         const u = free[0]; inc.units.push(u);
-        const why = inc.kind === 'medical' ? 'medical scene' : inc.kind === 'violation' ? 'restricted-area violation' : inc.kind === 'hazard' ? 'ride fault, securing the area' : 'disturbance';
+        const why = inc.drill ? 'safety drill' : inc.kind === 'medical' ? 'medical scene' : inc.kind === 'violation' ? 'restricted-area violation' : inc.kind === 'hazard' ? 'ride emergency, securing the area' : 'disturbance';
         this.radio(u.name, `Copy, responding to ${why} near ${this.place(inc.x, inc.z)}.`);
+        if (inc.kind === 'hazard') this.radio('Emergency Response Team', `${u.name} assigned to ${inc.drill ? 'the scheduled ride safety drill' : `the ${inc.ride?.name || 'ride'} response`}; security is securing the perimeter.`);
       }
     }
   }
@@ -215,7 +220,7 @@ export class World {
     const visitors = this.npcs.filter(n => n.role === 'visitor');
     if (visitors.length < want) this.spawn('visitor');
     else if (visitors.length > want + 2) { const i = this.npcs.indexOf(visitors[visitors.length - 1]); if (!visitors[visitors.length - 1].down) this.npcs.splice(i, 1); }
-    const secWant = 6 + Math.floor(this.alert) + (this.clock < 360 || this.clock > 1200 ? 1 : 0);
+    const secWant = 8 + Math.floor(this.alert) + (this.clock < 360 || this.clock > 1200 ? 1 : 0);
     const secs = this.npcs.filter(n => n.role === 'security');
     if (secs.length < secWant) this.spawn('security', 'patrol');
     else if (secs.length > secWant) {
@@ -235,8 +240,9 @@ export class World {
       }
     }
     this.maintWorld(dt, visitors);
-    if (this.rides.wheel.state === 'ok') this.rideAngles[0] = (this.rideAngles[0] + dt * 0.15) % (Math.PI * 2);
-    if (this.rides.carousel.state === 'ok') this.rideAngles[1] = (this.rideAngles[1] + dt * 0.5) % (Math.PI * 2);
+    this.rideOperations(dt);
+    if (this.rides.wheel.state === 'ok' && this.rides.wheel.phase === 'running') this.rideAngles[0] = (this.rideAngles[0] + dt * 0.15) % (Math.PI * 2);
+    if (this.rides.carousel.state === 'ok' && this.rides.carousel.phase === 'running') this.rideAngles[1] = (this.rideAngles[1] + dt * 0.5) % (Math.PI * 2);
     // management resupplies stations
     this.supplyT -= dt;
     if (this.supplyT <= 0) { this.supplyT = 10; this.stations.forEach(st => { if (st.supplies < 12) st.supplies++; }); }
@@ -254,7 +260,9 @@ export class World {
       if (n.role === 'ambulance') this.ambulance(n, dt);
       else if (n.role === 'medic') this.medic(n, dt);
       else if (n.role === 'security') this.security(n, dt);
+      else if (n.role === 'maintenance' && n.rideInspectionKey) this.rideInspector(n, dt);
       else if (n.role === 'maintenance') this.maintenance(n, dt);
+      else if (n.role === 'operator') this.rideOperator(n, dt);
       else this.visitor(n, dt, downed, night);
       this.move(n, dt);
     }
@@ -471,7 +479,7 @@ export class World {
       this.goTo(n, inc.x + Math.cos(a) * 3, inc.z + 3 + Math.sin(a) * 3);
       if (!this.reached(n, { x: n.goalX, z: n.goalZ }, 1.5)) { n.state = 'respond'; return; }
       n.state = 'watch'; this.face(n, inc);
-      if (n.cool <= 0) { this.speak(n, inc.major ? 'Move away from the ride, now!' : 'Ride closed for maintenance, please stay back.'); n.cool = 8; }
+      if (n.cool <= 0) { this.speak(n, inc.drill ? 'Drill: perimeter secure; this is a simulation.' : inc.major ? 'Move away from the ride, now!' : 'Ride closed for maintenance, please stay back.'); n.cool = 8; }
       return;
     }
     this.goTo(n, inc.x, inc.z);
@@ -591,7 +599,7 @@ export class World {
       }))
     };
   }
-  roster() { return this.npcs.map(n => ({ id: n.id, role: n.role, name: n.name, look: n.look })); }
+  roster() { return this.npcs.map(n => ({ id: n.id, role: n.role, duty: n.duty, name: n.name, look: n.look })); }
   stationList() { return STATIONS; }
 }
 Object.assign(World.prototype, maintMethods, empathyMethods, crateMethods);

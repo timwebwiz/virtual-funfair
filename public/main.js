@@ -4,7 +4,7 @@ import { createEyeReflections } from './eye-reflections.js';
 import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat, effectiveMood, IDLE_EMOTE, balanceFor, stumbleRate, slopeSpeed, cognitiveLoad, focusState } from './playerstate.js';
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
 import { detectDevice, pollGamepad, QualityGovernor } from './device.js';
-import { Needs, FACILITIES, RIDES, POOL, LADDER, inPool, nearLadder, nearbyFacility, scoreTiming } from './activities.js';
+import { Needs, FACILITIES, RIDES, RIDE_BARRIERS, POOL, LADDER, inPool, nearLadder, nearbyFacility, scoreTiming } from './activities.js';
 import { initArmband } from './armband.js';
 
 const dev = detectDevice();
@@ -24,6 +24,7 @@ const openCustom = () => { $('custom').style.display = 'flex'; customizer.show()
 const closeCustom = () => { $('custom').style.display = 'none'; customizer.hide(); onAvatarChange(); };
 $('custBtn').onclick = openCustom; $('custDone').onclick = closeCustom;
 const photoAvatar = p => { avatar = { ...avatar, ...p }; saveAvatar(); };
+let rideAudio = null;
 
 // ---------- Photo capture / upload ----------
 const loadImg = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = src; });
@@ -47,7 +48,7 @@ $('shot').onclick = () => {
   v.style.display = 'none'; $('shot').style.display = 'none';
   $('msg').textContent = 'Photo captured ✔';
 };
-$('go').onclick = () => { $('ui').style.display = 'none'; localStorage.setItem('vf-name', $('name').value); start($('name').value || 'Guest'); };
+$('go').onclick = () => { if (typeof AudioContext !== 'undefined') rideAudio = new AudioContext(); $('ui').style.display = 'none'; localStorage.setItem('vf-name', $('name').value); start($('name').value || 'Guest'); };
 
 // ---------- World ----------
 function start(name) {
@@ -95,12 +96,37 @@ function start(name) {
   const wheel = new THREE.Group();
   const ring = new THREE.Mesh(new THREE.TorusGeometry(10, 0.25, 12, 64), new THREE.MeshStandardMaterial({ color: '#e63946', metalness: 0.5 }));
   wheel.add(ring);
-  const cabins = [];
+  const cabins = [], cabinRestraints = [], wheelLights = [];
+  const wheelBulbMaterial = () => new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.7, roughness: 0.25 });
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2;
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), wheelBulbMaterial());
+    bulb.position.set(Math.cos(a) * 10, Math.sin(a) * 10, 0.28); wheel.add(bulb); wheelLights.push(bulb);
+  }
   for (let i = 0; i < 12; i++) {
     const a = i / 12 * Math.PI * 2;
     const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 20), new THREE.MeshStandardMaterial({ color: '#ccc' }));
     spoke.rotation.z = a; wheel.add(spoke);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.4, 1.6), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(i / 12, 0.8, 0.55) }));
+    const cab = new THREE.Group();
+    const cabColor = new THREE.Color().setHSL(i / 12, 0.8, 0.55);
+    const cabMaterial = new THREE.MeshStandardMaterial({ color: cabColor, roughness: 0.65 });
+    const seatMaterial = new THREE.MeshStandardMaterial({ color: '#f4e3c1', roughness: 0.9 });
+    const floorMaterial = new THREE.MeshStandardMaterial({ color: '#58616c', roughness: 1 });
+    const addCabPart = (geometry, material, x, y, z) => {
+      const part = new THREE.Mesh(geometry, material);
+      part.position.set(x, y, z); part.castShadow = true; part.receiveShadow = true; cab.add(part);
+    };
+    addCabPart(new THREE.BoxGeometry(1.6, 0.16, 1.5), floorMaterial, 0, -0.62, 0);
+    addCabPart(new THREE.BoxGeometry(1.15, 0.18, 0.72), seatMaterial, 0, -0.48, -0.16);
+    addCabPart(new THREE.BoxGeometry(1.15, 0.82, 0.14), cabMaterial, 0, -0.1, -0.62);
+    for (const x of [-0.73, 0.73]) addCabPart(new THREE.BoxGeometry(0.14, 0.72, 1.35), cabMaterial, x, -0.22, 0);
+    const restraint = new THREE.Group();
+    restraint.position.set(0, -0.36, 0.34);
+    const lapBar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.12), seatMaterial);
+    lapBar.position.z = 0.28; restraint.add(lapBar);
+    const lockIndicator = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), new THREE.MeshStandardMaterial({ color: '#ffb000', emissive: '#ffb000', emissiveIntensity: 0.6 }));
+    lockIndicator.position.set(0.62, 0, 0.28); restraint.add(lockIndicator);
+    restraint.userData.indicator = lockIndicator; restraint.rotation.x = -1.05; cab.add(restraint); cabinRestraints.push(restraint);
     cab.position.set(Math.cos(a) * 10, Math.sin(a) * 10, 0); cab.castShadow = true; wheel.add(cab); cabins.push(cab);
   }
   wheel.position.set(-30, 12, -30); scene.add(wheel);
@@ -113,16 +139,40 @@ function start(name) {
   beacons[0].position.set(-30, 25, -30); beacons[1].position.set(30, 9.2, -20); beacons.forEach(b => { b.visible = false; scene.add(b); });
 
   // Carousel
-  const carousel = new THREE.Group();
-  carousel.add(new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 0.4, 32), new THREE.MeshStandardMaterial({ color: '#f4a261' })));
+  const carousel = new THREE.Group(), horseRestraints = [], carouselLights = [];
+  carousel.add(new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 0.4, 32), new THREE.MeshStandardMaterial({ color: '#f4a261', roughness: 1 })));
   const roof = new THREE.Mesh(new THREE.ConeGeometry(7, 3, 32), new THREE.MeshStandardMaterial({ color: '#e76f51' }));
   roof.position.y = 6; carousel.add(roof);
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(i / 12, 0.9, 0.65), emissive: new THREE.Color().setHSL(i / 12, 0.9, 0.65), emissiveIntensity: 0.7, roughness: 0.25 }));
+    bulb.position.set(Math.cos(a) * 5.7, 4.65, Math.sin(a) * 5.7); carousel.add(bulb); carouselLights.push(bulb);
+  }
   const horses = [];
   for (let i = 0; i < 8; i++) {
     const a = i / 8 * Math.PI * 2;
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 5), new THREE.MeshStandardMaterial({ color: '#ffd700', metalness: 0.8 }));
     pole.position.set(Math.cos(a) * 4, 2.7, Math.sin(a) * 4); carousel.add(pole);
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1, 1.4), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(i / 8, 0.6, 0.8) }));
+    const h = new THREE.Group(), horseMaterial = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(i / 8, 0.6, 0.8), roughness: 0.7 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.7, 1.25), horseMaterial);
+    body.position.y = 0.08; body.castShadow = true; h.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), horseMaterial);
+    head.position.set(0, 0.48, 0.62); head.castShadow = true; h.add(head);
+    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.12, 0.62), new THREE.MeshStandardMaterial({ color: '#6b3f2a', roughness: 0.9 }));
+    saddle.position.set(0, 0.49, -0.08); h.add(saddle);
+    const restraint = new THREE.Group();
+    restraint.position.set(0, 0.52, 0.12);
+    const lapBar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: '#d8dce2', metalness: 0.35, roughness: 0.5 }));
+    lapBar.position.z = 0.19; restraint.add(lapBar);
+    const lockIndicator = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshStandardMaterial({ color: '#ffb000', emissive: '#ffb000', emissiveIntensity: 0.6 }));
+    lockIndicator.position.set(0.28, 0, 0.18); restraint.add(lockIndicator);
+    restraint.userData.indicator = lockIndicator; restraint.rotation.x = -0.85; h.add(restraint); horseRestraints.push(restraint);
+    for (const x of [-0.22, 0.22]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.55, 8), horseMaterial);
+      leg.position.set(x, -0.43, 0); leg.castShadow = true; h.add(leg);
+      const stirrup = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 6, 12), new THREE.MeshStandardMaterial({ color: '#d4af37', metalness: 0.7 }));
+      stirrup.rotation.x = Math.PI / 2; stirrup.position.set(x * 1.35, -0.18, 0); h.add(stirrup);
+    }
     h.position.set(Math.cos(a) * 4, 1.6, Math.sin(a) * 4); h.rotation.y = -a; h.castShadow = true; carousel.add(h); horses.push(h);
   }
   carousel.position.set(30, 0.2, -20); scene.add(carousel);
@@ -194,6 +244,83 @@ function start(name) {
     const tag = nameTag(`${ride.label} entrance`);
     tag.position.set(ride.x, heightAt(ride.x, ride.z) + 2.5, ride.z); scene.add(tag);
   }
+  const buildRideApproach = (x, entranceZ, depth, color) => {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.16, depth), new THREE.MeshStandardMaterial({ color: '#c4a574', roughness: 1 }));
+    deck.position.set(x, 0.08, entranceZ - depth / 2); deck.receiveShadow = true; scene.add(deck);
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.16, 0.55), new THREE.MeshStandardMaterial({ color: '#c4a574', roughness: 1 }));
+    ramp.position.set(x, 0.08, entranceZ - depth - 0.275); ramp.rotation.x = -Math.atan2(0.16, 0.55); ramp.receiveShadow = true; scene.add(ramp);
+    const treadMaterial = new THREE.MeshStandardMaterial({ color: '#725f46', roughness: 1 });
+    for (let z = entranceZ - depth + 0.25; z < entranceZ - 0.1; z += 0.35) {
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(3.35, 0.015, 0.025), treadMaterial);
+      tread.position.set(x, 0.164, z); scene.add(tread);
+    }
+    const railMaterial = new THREE.MeshStandardMaterial({ color, metalness: 0.25, roughness: 0.55 });
+    for (const side of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.8, depth), railMaterial);
+      rail.position.set(x + side * 1.8, 0.55, entranceZ - depth / 2); rail.castShadow = true; scene.add(rail);
+      for (let z = entranceZ - depth + 0.3; z <= entranceZ; z += 1.5) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.9, 8), railMaterial);
+        post.position.set(x + side * 1.8, 0.53, z); post.castShadow = true; scene.add(post);
+      }
+    }
+    const entrance = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 0.5), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.15 }));
+    entrance.position.set(x, 0.2, entranceZ); scene.add(entrance);
+  };
+  buildRideApproach(RIDES.wheel.x, RIDES.wheel.z, 3, '#e63946');
+  buildRideApproach(RIDES.carousel.x, RIDES.carousel.z, 2, '#e9b949');
+  for (const barrier of RIDE_BARRIERS) {
+    const material = new THREE.MeshStandardMaterial({ color: '#f1b51c', roughness: 0.6, metalness: 0.25 });
+    for (const y of [0.28, 0.68, 1.08]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(barrier.width, 0.12, barrier.length), material);
+      rail.position.set(barrier.x, y, barrier.z); rail.castShadow = true; scene.add(rail);
+    }
+    const alongX = barrier.width > barrier.length, span = alongX ? barrier.width : barrier.length;
+    for (let offset = -span / 2; offset <= span / 2; offset += 2) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.2, 0.16), new THREE.MeshStandardMaterial({ color: '#333b46', metalness: 0.45 }));
+      post.position.set(barrier.x + (alongX ? offset : 0), 0.6, barrier.z + (alongX ? 0 : offset));
+      post.castShadow = true; scene.add(post);
+    }
+  }
+  const buildRideSafetySign = ride => {
+    const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#17233c'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 12; ctx.strokeRect(6, 6, 500, 244);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 36px system-ui';
+    ctx.fillText(`${ride.label.toUpperCase()} SAFETY`, 256, 52);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 22px system-ui';
+    ctx.fillText('Wait for operator signal', 256, 94);
+    ctx.fillText('Two operators check restraints', 256, 132);
+    ctx.fillText('Stay seated until stopped', 256, 170);
+    ctx.fillText('Exit when directed', 256, 208);
+    ctx.font = 'bold 18px system-ui'; ctx.fillStyle = '#ffe49a';
+    ctx.fillText('Game only: no age or real-height checks', 256, 238);
+    const texture = new THREE.CanvasTexture(canvas), sign = new THREE.Group();
+    const postMaterial = new THREE.MeshStandardMaterial({ color: '#555b66', metalness: 0.35 });
+    for (const x of [-1.4, 1.4]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.2, 8), postMaterial);
+      post.position.set(x, 1.1, 0); post.castShadow = true; sign.add(post);
+    }
+    const board = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.7, 0.18), new THREE.MeshStandardMaterial({ color: '#17233c' }));
+    board.position.y = 2.1; board.castShadow = true; sign.add(board);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.5), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
+    face.position.set(0, 2.1, 0.1); sign.add(face);
+    sign.position.set(ride.x + 4.8, 0, ride.z + 1.5); scene.add(sign);
+  };
+  const buildRideCallBox = ride => {
+    const box = new THREE.Group();
+    const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.25, 0.42), new THREE.MeshStandardMaterial({ color: '#263447', metalness: 0.3, roughness: 0.7 }));
+    cabinet.position.y = 0.68; cabinet.castShadow = true; box.add(cabinet);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.45, 0.08), new THREE.MeshStandardMaterial({ color: '#17233c' }));
+    panel.position.set(0, 0.83, 0.24); box.add(panel);
+    const button = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 16), new THREE.MeshStandardMaterial({ color: '#e63946', emissive: '#e63946', emissiveIntensity: 0.7 }));
+    button.rotation.x = Math.PI / 2; button.position.set(0, 0.86, 0.31); box.add(button);
+    const speaker = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.05), new THREE.MeshStandardMaterial({ color: '#aeb8c4' }));
+    speaker.position.set(0, 1.03, 0.29); box.add(speaker);
+    box.add(nameTag('Emergency / assistance'));
+    box.position.set(ride.x - 4.8, 0, ride.z + 1.5); scene.add(box);
+  };
+  Object.values(RIDES).forEach(ride => { buildRideSafetySign(ride); buildRideCallBox(ride); });
   const pool = new THREE.Group();
   pool.add(at(new THREE.Mesh(new THREE.CylinderGeometry(POOL.radius, POOL.radius, 0.12, 48), new THREE.MeshStandardMaterial({ color: '#b8d5d9' })), 0, 0.06, 0));
   pool.add(at(new THREE.Mesh(new THREE.CylinderGeometry(POOL.radius - 0.2, POOL.radius - 0.2, 0.22, 48), new THREE.MeshStandardMaterial({ color: '#42a8c9', transparent: true, opacity: 0.75, roughness: 0.2 })), 0, 0.19, 0));
@@ -234,7 +361,18 @@ function start(name) {
     }
     litterMeshes.forEach((mesh, id) => { if (!live.has(id)) { scene.remove(mesh); litterMeshes.delete(id); } });
   };
-  let rideFault = [0, 0];
+  let rideFault = [0, 0], rideOperations = {};
+  const playRideCue = emergency => {
+    if (!rideAudio || rideAudio.state !== 'running') return;
+    const now = rideAudio.currentTime;
+    const frequencies = emergency ? [740, 520, 740] : [440, 660];
+    frequencies.forEach((frequency, index) => {
+      const start = now + index * 0.16, oscillator = rideAudio.createOscillator(), gain = rideAudio.createGain();
+      oscillator.type = emergency ? 'square' : 'sine'; oscillator.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start); gain.gain.exponentialRampToValueAtTime(0.035, start + 0.025); gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.14);
+      oscillator.connect(gain); gain.connect(rideAudio.destination); oscillator.start(start); oscillator.stop(start + 0.15);
+    });
+  };
   const npcs = new Map(); // id -> {g, bubble, bt}
   const bubble = () => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 96;
@@ -264,7 +402,14 @@ function start(name) {
   };
   const addNpc = r => {
     if (npcs.has(r.id)) return;
-    const g = r.role === 'ambulance' ? buildAmbulance() : buildAvatar(r.look, eyeReflections.texture); const tg = nameTag(r.name); if (r.role === 'ambulance') tg.position.y = 3.4; g.add(tg); const b = bubble(); if (r.role === 'ambulance') b.position.y = 4; g.add(b);
+    const g = r.role === 'ambulance' ? buildAmbulance() : buildAvatar(r.look, eyeReflections.texture);
+    if (r.duty === 'response') {
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.16), new THREE.MeshStandardMaterial({ color: '#c83932', roughness: 0.8 }));
+      pack.position.set(0, 1.12, -0.2); g.add(pack);
+      const radio = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 0.07), new THREE.MeshStandardMaterial({ color: '#263447', metalness: 0.2 }));
+      radio.position.set(0.28, 1.42, 0.12); g.add(radio);
+    }
+    const tg = nameTag(r.name); if (r.role === 'ambulance') tg.position.y = 3.4; g.add(tg); const b = bubble(); if (r.role === 'ambulance') b.position.y = 4; g.add(b);
     Object.assign(g.userData, { tx: 0, tz: 0, try: 0, moving: 0, role: r.role, siren: 0 });
     scene.add(g); npcs.set(r.id, { g, b, init: false });
   };
@@ -324,7 +469,7 @@ function start(name) {
   try { savedNeeds = JSON.parse(localStorage.getItem('vf-needs') || '{}') || {}; } catch {}
   const needs = new Needs(savedNeeds);
   addEventListener('beforeunload', () => { try { localStorage.setItem('vf-needs', JSON.stringify(needs)); } catch {} });
-  let activity = '', activityUntil = 0, riding = null, rideSeat = 0, challenge = null, needsSave = 0, armbandTick = 0, parkSnapshot = false;
+  let activity = '', activityUntil = 0, riding = null, rideSeat = 0, rideHudStage = '', challenge = null, needsSave = 0, armbandTick = 0, parkSnapshot = false;
   let meEmote = null, chatMood = null, chatMoodUntil = 0, lastInput = performance.now(), lastIdleEmote = performance.now(), lkS = 0, pushUntil = 0, pushF = 1, vitalsT = 0, xpSave = 0, wasWinded = false, lastCrateSent = 0;
   const greeted = new Map();
   const EMOTE_LEN = { dance: 6, cheer: 3.5, stretch: 3.5 };
@@ -353,9 +498,40 @@ function start(name) {
     else if (m.t === 'roster') m.npcs.forEach(addNpc);
     else if (m.t === 'npcs') {
       parkSnapshot = true;
-      weather = m.w; clockMin = m.c; syncLitter(m.l || []); rideFault = m.r || [0, 0];
+      const previousRideOperations = rideOperations;
+      weather = m.w; clockMin = m.c; syncLitter(m.l || []); rideFault = m.r || [0, 0]; rideOperations = m.ops || {};
+      for (const key of Object.keys(RIDES)) {
+        const phase = rideOperations[key]?.phase;
+        if (phase !== previousRideOperations[key]?.phase && phase === 'running') playRideCue(false);
+        if (phase !== previousRideOperations[key]?.phase && phase === 'stopped') playRideCue(true);
+      }
       if (m.angles) { wheel.rotation.z = m.angles[0]; carousel.rotation.y = m.angles[1]; }
-      $('cl').textContent = m.cl; { const names = ['ferris wheel', 'carousel'], f = rideFault.map((v, i) => v ? names[i] + (v === 2 ? ' (MAJOR FAULT)' : ' (closed)') : null).filter(Boolean); $('rd').textContent = f.length ? 'Closed: ' + f.join(', ') : 'Rides: all running'; $('rd').style.color = f.length ? '#ffb347' : ''; } $('hud').dataset.alert = m.a;
+      $('cl').textContent = m.cl; {
+        const names = ['Wheel', 'Carousel'], keys = ['wheel', 'carousel'];
+        const closed = rideFault.map((v, i) => v ? names[i] + (v === 2 ? ' (MAJOR FAULT)' : ' (closed)') : null).filter(Boolean);
+        const phases = { loading: 'Boarding', checking: 'Checks', running: 'Operating', unloading: 'Unloading', inspection: 'Inspection', drill: 'Safety drill', stopped: 'Stopped' };
+        $('rd').textContent = closed.length ? 'Closed: ' + closed.join(', ') : keys.map((key, i) => {
+          const op = rideOperations[key] || {};
+          const detail = op.phase === 'checking' ? ` ${op.checks?.length || 0}/2` : ['running', 'inspection', 'drill'].includes(op.phase) ? ` ${op.timer || 0}s` : '';
+          return `${names[i]}: ${phases[op.phase] || 'Loading'}${detail}`;
+        }).join(' · ');
+        $('rd').style.color = closed.length ? '#ffb347' : '';
+      } $('hud').dataset.alert = m.a;
+      if (riding && rideOperations[riding]) {
+        const op = rideOperations[riding], stage = `${op.phase}:${op.checks?.length || 0}:${op.timer}`;
+        if (stage !== rideHudStage) {
+          rideHudStage = stage;
+          $('hud').textContent = op.phase === 'loading'
+            ? `Boarding is open for the ${RIDES[riding].label}. You may leave before the two restraint checks begin.`
+            : op.phase === 'checking'
+              ? `Please remain seated. Operators are checking every occupied restraint (${op.checks?.length || 0}/2 complete).`
+              : op.phase === 'running'
+                ? `Cycle ${op.cycle} on the ${RIDES[riding].label}. Remain seated; operators will assist at unloading.`
+                : op.phase === 'unloading'
+                  ? 'The cycle is complete. Operators are assisting riders to disembark.'
+                  : 'Ride stopped. Staff are securing the ride and assisting guests.';
+        }
+      }
       const live = new Set();
       m.n.forEach(s => { const o = npcs.get(s.id); if (!o) return; live.add(s.id); const u = o.g.userData; if (!o.init) { o.g.position.set(s.x, 0, s.z); o.init = true; } Object.assign(u, { tx: s.x, tz: s.z, try: s.r, moving: s.m, siren: s.e, mood: s.mo, activity: s.ac, hurt: s.h, tired: s.tr, sprint: s.sp, speed: s.v }); if (s.g && s.g !== o.gest) o.emote = { e: s.g, at: performance.now() }; o.gest = s.g; setBubble(o.b, s.s); setDown(o.g, s.d); });
       npcs.forEach((o, id) => { if (!live.has(id)) { scene.remove(o.g); npcs.delete(id); } });
@@ -369,8 +545,8 @@ function start(name) {
     else if (m.t === 'join') makePlayer(m.player);
     else if (m.t === 'ride') {
       riding = m.ride;
-      if (riding) { rideSeat = m.seat; activity = 'ride'; meEmote = null; armband.record(`Boarded ${RIDES[riding].label}`); $('hud').textContent = `Riding the ${RIDES[riding].label}. Use Activities to leave.`; }
-      else { activity = ''; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
+      if (riding) { rideSeat = m.seat; rideHudStage = ''; activity = 'ride'; meEmote = null; armband.record(`Boarded ${RIDES[riding].label}`); $('hud').textContent = `Boarding is open for the ${RIDES[riding].label}. Two different operators will check restraints before dispatch.`; }
+      else { rideHudStage = ''; activity = ''; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
     }
     else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
     else if (m.t === 'move') { const g = others.get(m.id); if (g) Object.assign(g.userData, { tx: m.x, ty: m.y || 0, tz: m.z, try: m.ry, s: m.s }); }
@@ -386,6 +562,24 @@ function start(name) {
   // ---------- Input ----------
   const keys = {};
   const act = a => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'act', a })); };
+  let safetyRideKey = null;
+  const updateRideSafetyControls = () => {
+    safetyRideKey = riding || Object.keys(RIDES).find(key => Math.hypot(me.position.x - RIDES[key].x, me.position.z - RIDES[key].z) <= 6) || null;
+    $('rideSafetyControls').style.display = safetyRideKey ? 'block' : 'none';
+    if (safetyRideKey) {
+      $('rideSafetyTitle').textContent = `${RIDES[safetyRideKey].label} support · game simulation only`;
+      $('rideEmergency').disabled = !!meDown;
+      $('rideAssist').disabled = !!meDown;
+    }
+  };
+  $('rideEmergency').onclick = () => {
+    const key = safetyRideKey;
+    if (!key || ws.readyState !== 1) return;
+    if (window.confirm(`Stop the ${RIDES[key].label} and dispatch the simulated park response team?`)) ws.send(JSON.stringify({ t: 'ride-emergency', ride: key }));
+  };
+  $('rideAssist').onclick = () => {
+    if (safetyRideKey && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ride-assist', ride: safetyRideKey }));
+  };
   const cancelActivity = () => {
     if (riding) { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ride', ride: null })); return; }
     if (activity === 'climb') { me.position.y = heightAt(me.position.x, me.position.z); vy = 0; }
@@ -688,9 +882,24 @@ function start(name) {
     scene.background.lerp(target, 0.02); scene.fog.color.copy(scene.background);
     rain.visible = weather === 'rain' && lite < 2;
     if (rain.visible) { rain.position.set(me.position.x, 0, me.position.z); const p = rain.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) - dt * 18; if (y < 0) y = 30; p.setY(i, y); } p.needsUpdate = true; }
-    if (!rideFault[0]) wheel.rotation.z += dt * 0.15;
+    if (rideOperations.wheel?.phase === 'running') wheel.rotation.z += dt * 0.15;
     cabins.forEach(c => c.rotation.z = -wheel.rotation.z);
-    if (!rideFault[1]) { carousel.rotation.y += dt * 0.5; horses.forEach((h, i) => h.position.y = 1.6 + Math.sin(t * 2 + i) * 0.4); }
+    if (rideOperations.carousel?.phase === 'running') { carousel.rotation.y += dt * 0.5; horses.forEach((h, i) => h.position.y = 1.6 + Math.sin(t * 2 + i) * 0.4); }
+    const animateRestraints = (bars, operation, openAngle) => {
+      const phase = operation?.phase || 'loading', occupied = new Set(operation?.seats || []), locked = new Set(operation?.lockedSeats || []);
+      bars.forEach((bar, seat) => {
+        const isClosed = occupied.has(seat) && ['checking', 'running'].includes(phase);
+        bar.rotation.x = isClosed ? 0 : openAngle;
+        const indicator = bar.userData.indicator;
+        const color = locked.has(seat) && isClosed ? '#35d07f' : '#ffb000';
+        indicator.material.color.set(color); indicator.material.emissive.set(color);
+      });
+    };
+    animateRestraints(cabinRestraints, rideOperations.wheel, -1.05);
+    animateRestraints(horseRestraints, rideOperations.carousel, -0.85);
+    wheelLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 0.35 + (rideOperations.wheel?.phase === 'running' ? (Math.sin(t * 5 + i) > 0 ? 1.8 : 0.35) : 0.45); });
+    carouselLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 0.35 + (rideOperations.carousel?.phase === 'running' ? (Math.sin(t * 7 + i) > 0 ? 1.8 : 0.35) : 0.45); });
+    updateRideSafetyControls();
     [[beacons[0], rideFault[0]], [beacons[1], rideFault[1]]].forEach(([b, v]) => { b.visible = !!v; if (v) { b.material.color.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissive.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissiveIntensity = Math.sin(t * 8) > 0 ? 3 : 0.3; } });
     camera.position.lerp(new THREE.Vector3(me.position.x + Math.sin(camYaw) * camDist, me.position.y + 4.5 * camDist / 8 + 0.5, me.position.z + Math.cos(camYaw) * camDist), 0.15);
     camera.lookAt(me.position.x, me.position.y + 1.3 * (me.userData.top || 2) / 2, me.position.z);

@@ -28,3 +28,95 @@ test('NPC snapshots expose the same mood, activity, and gesture inputs used by a
   const treating = world.snapshot().n.find(npc => npc.id === visitor.id);
   assert.equal(treating.ac, 'kneel');
 });
+
+test('ride dispatch waits for two different operators to check all occupied restraints', () => {
+  const world = new World(new Map(), () => {});
+  const ride = world.rides.wheel;
+  const rider = { id: 1, name: 'Guest', ride: 'wheel', rideSeat: 0 };
+  world.players.set(rider.id, rider);
+  ride.timer = 0;
+
+  world.rideOperations(0.1);
+  assert.equal(ride.phase, 'checking');
+  world.rideOperations(1);
+  assert.equal(ride.phase, 'checking');
+  assert.equal(ride.checks.length, 1);
+  world.rideOperations(1);
+
+  assert.equal(ride.phase, 'running');
+  assert.equal(ride.cycle, 1);
+  assert.equal(ride.checks.length, 2);
+  assert.notEqual(ride.checks[0].operatorId, ride.checks[1].operatorId);
+  assert.equal(rider.restraintLocked, true);
+  assert.deepEqual(rider.restraintChecks, ride.checks.map(check => check.operatorId));
+  assert.deepEqual(ride.checks.map(check => check.seats), [[0], [0]]);
+  assert.deepEqual(world.snapshot().ops.wheel.checks, ride.checks.map(check => check.operatorName));
+  assert.deepEqual(world.snapshot().ops.wheel.lockedSeats, [0]);
+});
+
+test('dispatch repeats both checks if any occupied restraint loses its lock between operators', () => {
+  const world = new World(new Map(), () => {});
+  const ride = world.rides.wheel, rider = { id: 1, name: 'Guest', ride: 'wheel', rideSeat: 0 };
+  world.players.set(rider.id, rider); ride.timer = 0;
+  world.rideOperations(0.1);
+  world.rideOperations(1);
+  rider.restraintLocked = false;
+  world.rideOperations(1);
+  assert.equal(ride.phase, 'checking');
+  assert.equal(ride.cycle, 0);
+  assert.equal(ride.checks.length, 0);
+
+  world.rideOperations(1);
+  world.rideOperations(1);
+  assert.equal(ride.phase, 'running');
+  assert.equal(ride.cycle, 1);
+});
+
+test('ride remains held if two distinct operators are unavailable', () => {
+  const world = new World(new Map(), () => {});
+  const ride = world.rides.carousel;
+  world.players.set(1, { id: 1, name: 'Guest', ride: 'carousel', rideSeat: 0 });
+  ride.phase = 'checking';
+  ride.checkIndex = 0;
+  ride.checks = [{ operatorId: -1, operatorName: 'First Operator' }];
+  ride.timer = 0;
+  world.npcs.filter(npc => npc.rideKey === 'carousel').forEach(npc => { npc.down = true; });
+
+  world.rideOperations(10);
+
+  assert.equal(ride.phase, 'checking');
+  assert.equal(ride.cycle, 0);
+});
+
+test('rides close for scheduled maintenance inspections and safety drills', () => {
+  const events = [];
+  const world = new World(new Map(), message => events.push(message));
+  const ride = world.rides.wheel;
+  ride.cycle = 3; ride.phase = 'unloading'; ride.timer = 0;
+  world.rideOperations(0.1);
+  assert.equal(ride.phase, 'inspection');
+
+  world.rideOperations(0.1);
+  const inspector = world.npcs.find(npc => npc.id === ride.inspectionTechId);
+  assert.ok(inspector);
+  Object.assign(inspector, { x: ride.x + 4, z: ride.z + 2, arrived: true, snapped: false });
+  world.rideOperations(0.1);
+  assert.equal(ride.inspectionStarted, true);
+  world.rideOperations(6);
+  assert.equal(ride.phase, 'loading');
+  assert.ok(events.some(message => /scheduled inspection complete/i.test(message.text)));
+
+  ride.cycle = 5; ride.phase = 'unloading'; ride.timer = 0;
+  world.rideOperations(0.1);
+  assert.equal(ride.phase, 'drill');
+  assert.ok(events.some(message => /safety drill/i.test(message.text)));
+  const responders = world.npcs.filter(npc => npc.duty === 'response');
+  assert.equal(responders.length, 2);
+  world.dispatch();
+  const drillIncident = world.incidents.find(incident => incident.drill);
+  assert.equal(drillIncident.units.length, 2);
+  assert.ok(drillIncident.units.every(npc => npc.duty === 'response'));
+  assert.ok(events.some(message => /Emergency Response Team/i.test(message.from)));
+  world.rideOperations(4);
+  assert.equal(ride.phase, 'loading');
+});

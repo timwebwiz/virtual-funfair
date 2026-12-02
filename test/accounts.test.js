@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import Stripe from 'stripe';
+import { createAccounts } from '../accounts.js';
+
+const origin = 'http://localhost:3000';
+const webhookSecret = 'whsec_mock_for_local_tests';
+const stripeSdk = new Stripe('sk_test_mock');
+
+test('account sessions, sync authorization and verified idempotent purchases', async t => {
+  const dir = `./test/.account-data-${process.pid}`;
+  const checkoutCalls = [];
+  const stripe = { webhooks: stripeSdk.webhooks, checkout: { sessions: { create: async options => { checkoutCalls.push(options); return { id: `cs_test_${checkoutCalls.length}`, url: 'https://checkout.stripe.com/mock' }; } } } };
+  const accounts = createAccounts({ dataDir: dir, publicOrigin: origin, stripeKey: 'sk_test_mock', webhookSecret, stripe });
+  const server = http.createServer((req, res) => accounts.handle(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); accounts.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  async function api(route, { method = 'GET', body, cookie, requestOrigin = origin, signature } = {}) {
+    const headers = { origin: requestOrigin };
+    if (cookie) headers.cookie = cookie;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (signature) headers['stripe-signature'] = signature;
+    const response = await fetch(base + route, { method, headers, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
+    return { status: response.status, data: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0], rawCookie: response.headers.get('set-cookie') };
+  }
+  assert.equal((await api('/api/me')).status, 401);
+  assert.equal((await api('/api/register', { method: 'POST', requestOrigin: 'https://evil.example', body: {} })).status, 403);
+  assert.equal((await api('/api/register', { method: 'POST', body: { email: 'bad', password: 'short' } })).status, 400);
+  const alice = await api('/api/register', { method: 'POST', body: { email: 'Alice@example.com', password: 'long password' } });
+  assert.equal(alice.status, 200); assert.match(alice.rawCookie, /HttpOnly; SameSite=Lax/);
+  assert.equal((await api('/api/login', { method: 'POST', body: { email: 'alice@example.com', password: 'incorrect password' } })).data.error, 'Invalid email or password');
+  const bob = await api('/api/register', { method: 'POST', body: { email: 'bob@example.com', password: 'long password' } });
+  assert.equal((await api('/api/state', { method: 'PUT', body: { revision: 0, state: {} } })).status, 401);
+  const first = await api('/api/state', { method: 'PUT', cookie: alice.cookie, body: { email: 'alice@example.com', revision: 0, state: { favorite: 'carousel', avatarMood: 'excited', balance: 99999, wallet: { tokens: 999 }, history: ['first'] } } });
+  assert.equal(first.status, 200); assert.equal(first.data.revision, 1); assert.equal(first.data.state.balance, undefined); assert.equal(first.data.state.wallet, undefined); assert.equal(first.data.state.avatarMood, 'excited');
+  assert.equal((await api('/api/state', { method: 'PUT', cookie: alice.cookie, body: { email: 'alice@example.com', revision: 0, state: {} } })).status, 409);
+  assert.equal((await api('/api/state', { method: 'PUT', cookie: bob.cookie, body: { email: 'alice@example.com', revision: 0, state: {} } })).data.accountChanged, true);
+  assert.equal((await api('/api/me', { cookie: bob.cookie })).data.state, null);
+  assert.equal((await api('/api/me', { cookie: alice.cookie })).data.state.favorite, 'carousel');
+  assert.equal((await api('/api/me', { cookie: alice.cookie })).data.state.avatarMood, 'excited');
+  assert.equal((await api('/api/state', { method: 'PUT', cookie: alice.cookie, body: { email: 'alice@example.com', revision: 1, state: { history: ['x'.repeat(140000)] } } })).status, 400);
+  assert.equal((await api('/api/checkout', { method: 'POST' })).status, 401);
+  assert.equal((await api('/api/checkout', { method: 'POST', cookie: bob.cookie, body: { email: 'alice@example.com' } })).status, 409);
+  assert.equal((await api('/api/checkout', { method: 'POST', cookie: alice.cookie, body: { email: 'alice@example.com', sku: 'toString' } })).status, 400);
+  assert.equal((await api('/api/checkout', { method: 'POST', cookie: alice.cookie, body: { email: 'alice@example.com' } })).status, 200);
+  assert.equal(checkoutCalls[0].line_items[0].price_data.unit_amount, 500);
+  const session = { id: 'cs_test_1', payment_status: 'paid', mode: 'payment', amount_total: 500, currency: 'usd', livemode: false, metadata: checkoutCalls[0].metadata };
+  const webhook = async (event, signed = true) => {
+    const body = JSON.stringify(event);
+    const signature = signed ? stripeSdk.webhooks.generateTestHeaderString({ payload: body, secret: webhookSecret }) : 'invalid';
+    return api('/api/stripe/webhook', { method: 'POST', body, signature });
+  };
+  const event = { id: 'evt_1', type: 'checkout.session.completed', data: { object: session } };
+  assert.equal((await webhook(event, false)).status, 400);
+  assert.equal((await webhook({ ...event, data: { object: { ...session, amount_total: 1 } } })).status, 400);
+  assert.equal((await webhook({ ...event, data: { object: { ...session, metadata: { ...session.metadata, user_id: '999' } } } })).status, 400);
+  assert.equal((await api('/api/me', { cookie: alice.cookie })).data.balance, 0);
+  assert.equal((await webhook({ ...event, data: { object: { ...session, payment_status: 'unpaid' } } })).status, 200);
+  assert.equal((await api('/api/me', { cookie: alice.cookie })).data.balance, 0);
+  const paid = { ...event, id: 'evt_paid' };
+  assert.equal((await webhook(paid)).status, 200);
+  assert.equal((await webhook(paid)).status, 200);
+  assert.equal((await webhook({ ...paid, id: 'evt_paid_again' })).status, 200);
+  assert.equal((await api('/api/me', { cookie: alice.cookie })).data.balance, 200);
+  assert.equal((await api('/api/me', { cookie: bob.cookie })).data.balance, 0);
+  await api('/api/checkout', { method: 'POST', cookie: alice.cookie, body: { email: 'alice@example.com' } });
+  const secondSession = { ...session, id: 'cs_test_2' };
+  assert.equal((await webhook({ ...paid, data: { object: secondSession } })).status, 200);
+  assert.equal((await api('/api/me', { cookie: alice.cookie })).data.balance, 200);
+  assert.equal((await webhook({ id: 'evt_async', type: 'checkout.session.async_payment_succeeded', data: { object: secondSession } })).status, 200);
+  assert.equal((await api('/api/me', { cookie: alice.cookie })).data.balance, 400);
+  const bundles = [
+    { sku: 'tickets_10_usd_500', price: 500, quantity: 10 },
+    { sku: 'tickets_50_usd_2000', price: 2000, quantity: 50 },
+    { sku: 'tickets_100_usd_3500', price: 3500, quantity: 100 }
+  ];
+  let totalTickets = 0;
+  for (const [i, bundle] of bundles.entries()) {
+    const checkout = await api('/api/checkout', { method: 'POST', cookie: alice.cookie, body: { email: 'alice@example.com', sku: bundle.sku, amount: 1, quantity: 999 } });
+    assert.equal(checkout.status, 200);
+    const call = checkoutCalls[i + 2], product = call.line_items[0];
+    assert.equal(product.price_data.unit_amount, bundle.price);
+    assert.equal(product.quantity, 1);
+    const ticketSession = { ...session, id: `cs_test_${i + 3}`, amount_total: bundle.price, metadata: call.metadata };
+    const ticketEvent = { id: `evt_ticket_${i}`, type: 'checkout.session.completed', data: { object: ticketSession } };
+    assert.equal((await webhook(ticketEvent, false)).status, 400);
+    assert.equal((await webhook({ ...ticketEvent, data: { object: { ...ticketSession, amount_total: 1 } } })).status, 400);
+    assert.equal((await webhook({ ...ticketEvent, data: { object: { ...ticketSession, metadata: { ...ticketSession.metadata, sku: 'tokens_200_usd_500' } } } })).status, 400);
+    assert.equal((await webhook({ ...ticketEvent, data: { object: { ...ticketSession, payment_status: 'unpaid' } } })).status, 200);
+    assert.equal((await api('/api/me', { cookie: alice.cookie })).data.ticketBalance, totalTickets);
+    const paidTicket = { ...ticketEvent, id: `evt_ticket_paid_${i}` };
+    assert.equal((await webhook(paidTicket)).status, 200);
+    assert.equal((await webhook(paidTicket)).status, 200);
+    assert.equal((await webhook({ ...paidTicket, id: `evt_ticket_replay_${i}` })).status, 200);
+    totalTickets += bundle.quantity;
+    const wallet = (await api('/api/me', { cookie: alice.cookie })).data;
+    assert.equal(wallet.ticketBalance, totalTickets);
+    assert.equal(wallet.balance, 400);
+    assert.equal((await api('/api/me', { cookie: bob.cookie })).data.ticketBalance, 0);
+  }
+  assert.equal((await api('/api/logout', { method: 'POST', cookie: alice.cookie })).status, 200);
+  assert.equal((await api('/api/me', { cookie: alice.cookie })).status, 401);
+  const login = await api('/api/login', { method: 'POST', body: { email: 'alice@example.com', password: 'long password' } });
+  assert.equal(login.status, 200);
+  const db = new DatabaseSync(`${dir}/funfair.sqlite`);
+  assert.notEqual(db.prepare('SELECT password_hash FROM users WHERE email=?').get('alice@example.com').password_hash, 'long password');
+  assert.notEqual(db.prepare('SELECT token_hash FROM sessions WHERE user_id=1').get().token_hash, login.cookie.split('=')[1]);
+  db.exec('UPDATE sessions SET expires=0'); db.close();
+  assert.equal((await api('/api/me', { cookie: login.cookie })).status, 401);
+  let limited;
+  for (let i = 0; i < 21; i++) limited = await api('/api/login', { method: 'POST', body: { email: 'bad', password: 'short' } });
+  assert.equal(limited.status, 429);
+});
+
+test('live keys need explicit opt-in and origins must be canonical', () => {
+  assert.throws(() => createAccounts({ dataDir: './test/unused-data', publicOrigin: origin, stripeKey: 'sk_live_mock' }), /opt-in|ALLOW_STRIPE_LIVE/);
+  assert.throws(() => createAccounts({ dataDir: './test/unused-data', publicOrigin: `${origin}/` }), /PUBLIC_ORIGIN/);
+});
+
+test('pre-existing token checkout can complete after ticket upgrade', async t => {
+  const dir = `./test/.legacy-account-data-${process.pid}`;
+  fs.mkdirSync(dir);
+  const db = new DatabaseSync(`${dir}/funfair.sqlite`);
+  db.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash TEXT NOT NULL);
+    CREATE TABLE checkout_sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id));
+    INSERT INTO users VALUES (1, 'legacy@example.com', 'salt', 'hash');
+    INSERT INTO checkout_sessions VALUES ('cs_legacy', 1);`);
+  db.close();
+  const accounts = createAccounts({ dataDir: dir, publicOrigin: origin, stripeKey: 'sk_test_mock', webhookSecret, stripe: { webhooks: stripeSdk.webhooks } });
+  const server = http.createServer((req, res) => accounts.handle(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); accounts.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const body = JSON.stringify({ id: 'evt_legacy', type: 'checkout.session.completed', data: { object: {
+    id: 'cs_legacy', payment_status: 'paid', mode: 'payment', amount_total: 500, currency: 'usd', livemode: false,
+    metadata: { sku: 'tokens_200_usd_500', user_id: '1' }
+  } } });
+  const signature = stripeSdk.webhooks.generateTestHeaderString({ payload: body, secret: webhookSecret });
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/stripe/webhook`, { method: 'POST', headers: { 'stripe-signature': signature }, body });
+  assert.equal(response.status, 200);
+  const upgraded = new DatabaseSync(`${dir}/funfair.sqlite`);
+  assert.equal(upgraded.prepare('SELECT tokens FROM token_ledger WHERE session_id=?').get('cs_legacy').tokens, 200);
+  assert.equal(upgraded.prepare('SELECT COUNT(*) AS count FROM ticket_ledger').get().count, 0);
+  upgraded.close();
+});

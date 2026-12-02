@@ -8,11 +8,14 @@ import { OBSTACLES, blockedPoint } from './nav.js';
 import { PAD } from './stockroom.js';
 import { LANGS } from './culture.js';
 import { ACTIVITIES, RIDES, LADDER, inPool, nearLadder } from './public/activities.js';
+import { createAccounts } from './accounts.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
 
-const server = http.createServer((req, res) => {
+const accounts = createAccounts();
+const server = http.createServer(async (req, res) => {
+  if (await accounts.handle(req, res)) return;
   let url = decodeURIComponent(req.url.split('?')[0]);
   let file;
   if (url.startsWith('/three/')) file = path.join(root, 'node_modules/three', url.slice(7));

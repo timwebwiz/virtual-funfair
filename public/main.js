@@ -5,6 +5,7 @@ import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat,
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
 import { detectDevice, pollGamepad, QualityGovernor } from './device.js';
 import { Needs, FACILITIES, RIDES, POOL, LADDER, inPool, nearLadder, nearbyFacility, scoreTiming } from './activities.js';
+import { initArmband } from './armband.js';
 
 const dev = detectDevice();
 import { initCustomizer } from './customizer.js';
@@ -323,12 +324,12 @@ function start(name) {
   try { savedNeeds = JSON.parse(localStorage.getItem('vf-needs') || '{}') || {}; } catch {}
   const needs = new Needs(savedNeeds);
   addEventListener('beforeunload', () => { try { localStorage.setItem('vf-needs', JSON.stringify(needs)); } catch {} });
-  let activity = '', activityUntil = 0, riding = null, rideSeat = 0, challenge = null, needsSave = 0;
+  let activity = '', activityUntil = 0, riding = null, rideSeat = 0, challenge = null, needsSave = 0, armbandTick = 0, parkSnapshot = false;
   let meEmote = null, chatMood = null, chatMoodUntil = 0, lastInput = performance.now(), lastIdleEmote = performance.now(), lkS = 0, pushUntil = 0, pushF = 1, vitalsT = 0, xpSave = 0, wasWinded = false, lastCrateSent = 0;
   const greeted = new Map();
   const EMOTE_LEN = { dance: 6, cheer: 3.5, stretch: 3.5 };
   const emoteLen = e => EMOTE_LEN[e] || 2.5;
-  const doEmote = e => { if (meDown || activity || !EMOTES[e]) return; meEmote = { e, at: performance.now() }; if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'emote', e })); };
+  const doEmote = e => { if (meDown || activity || !EMOTES[e]) return false; meEmote = { e, at: performance.now() }; if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'emote', e })); return true; };
   const emoteState = (o, now) => { if (!o) return {}; const et = (now - o.at) / 1000; return et < emoteLen(o.e) ? { emote: o.e, et } : {}; };
   const carryingId = () => { for (const m of crates.values()) if (m.userData.by === myId) return m; return null; };
   const toggleCarry = () => { if (meDown || activity || riding || inPool(me.position) || ws.readyState !== 1) return; ws.send(JSON.stringify({ t: carryingId() ? 'drop' : 'grab' })); };
@@ -351,6 +352,7 @@ function start(name) {
     if (m.t === 'welcome') { myId = m.id; m.players.forEach(p => p.id !== myId && makePlayer(p)); obstacles = m.obstacles || []; collide(me.position); m.npcs.forEach(addNpc); (m.stations || []).forEach(buildStation); (m.crates || []).forEach(addCrate); if (m.pad) buildPad(m.pad); }
     else if (m.t === 'roster') m.npcs.forEach(addNpc);
     else if (m.t === 'npcs') {
+      parkSnapshot = true;
       weather = m.w; clockMin = m.c; syncLitter(m.l || []); rideFault = m.r || [0, 0];
       if (m.angles) { wheel.rotation.z = m.angles[0]; carousel.rotation.y = m.angles[1]; }
       $('cl').textContent = m.cl; { const names = ['ferris wheel', 'carousel'], f = rideFault.map((v, i) => v ? names[i] + (v === 2 ? ' (MAJOR FAULT)' : ' (closed)') : null).filter(Boolean); $('rd').textContent = f.length ? 'Closed: ' + f.join(', ') : 'Rides: all running'; $('rd').style.color = f.length ? '#ffb347' : ''; } $('hud').dataset.alert = m.a;
@@ -365,7 +367,7 @@ function start(name) {
     else if (m.t === 'join') makePlayer(m.player);
     else if (m.t === 'ride') {
       riding = m.ride;
-      if (riding) { rideSeat = m.seat; activity = 'ride'; meEmote = null; $('hud').textContent = `Riding the ${RIDES[riding].label}. Use Activities to leave.`; }
+      if (riding) { rideSeat = m.seat; activity = 'ride'; meEmote = null; armband.record(`Boarded ${RIDES[riding].label}`); $('hud').textContent = `Riding the ${RIDES[riding].label}. Use Activities to leave.`; }
       else { activity = ''; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
     }
     else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
@@ -426,10 +428,11 @@ function start(name) {
     shot = { action: challenge.action, hit, at: performance.now() };
     $('hud').textContent = hit ? 'Great shot! +10 XP.' : 'Missed! Try again.';
     if (hit) xp += 10;
+    armband.record(`${challenge.action === 'game' ? 'Target game' : 'Ball game'}: ${hit ? 'hit' : 'miss'}`);
     challenge = null; $('challenge').style.display = 'none'; activityUntil = performance.now() + 1500;
   };
   addEventListener('keydown', e => {
-    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || $('custom').style.display === 'flex' || $('activityPanel').style.display === 'block' || $('challenge').style.display === 'block') return;
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || armband.isOpen() || $('custom').style.display === 'flex' || $('activityPanel').style.display === 'block' || $('challenge').style.display === 'block') return;
     const k = e.key.toLowerCase(); keys[k] = true;
     if (k === 'm') openCustom();
     lastInput = performance.now();
@@ -461,6 +464,29 @@ function start(name) {
   addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
   const chat = $('chat'); chat.style.display = 'block';
   chat.onkeydown = e => { if (e.key === 'Enter' && chat.value) { const cm = moodFromChat(chat.value); if (cm) { chatMood = cm; chatMoodUntil = performance.now() + 8000; } ws.send(JSON.stringify({ t: 'chat', text: chat.value })); $('hud').textContent = `${name}: ${chat.value}`; chat.value = ''; chat.blur(); } };
+  const armband = initArmband({
+    getState: () => ({ position: me.position, needs, interest: avatar.interest, mood: avatar.mood, faults: rideFault, weather, xp, connected: ws.readyState === 1 && parkSnapshot, players: [...others.values()].map(g => g.userData.name) }),
+    support: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; callMaint(); return 'In-game maintenance requested; this is only a simulation.'; },
+    emergency: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; if (meDown) return 'Your avatar is already down.'; critical(); return 'Simulated emergency triggered for your avatar; no real responders are contacted.'; },
+    setMood: mood => {
+      if (!['neutral', 'happy', 'excited', 'sad', 'angry', 'tired', 'nervous'].includes(mood)) return false;
+      if (avatar.mood === mood) return true;
+      avatar.mood = mood; saveAvatar(); onAvatarChange(); return true;
+    },
+    emote: doEmote,
+    action: kind => {
+      if (ws.readyState !== 1) return false;
+      const actions = { shout, faint, hurt, emergency: critical, maintenance: callMaint, litter: dropLitter };
+      if (!actions[kind]) return false;
+      actions[kind](); return true;
+    },
+    activity: selected => {
+      $('armband').classList.remove('open'); $('armbandButton').focus();
+      startActivity(selected);
+    },
+    chat: () => chat.focus(),
+    onOpen: () => { Object.keys(keys).forEach(key => keys[key] = false); joy.x = joy.y = 0; }
+  });
   const joy = { x: 0, y: 0 };
   if ('ontouchstart' in window) {
     const j = $('joy'), n = $('nub'); j.style.display = 'block';
@@ -490,7 +516,7 @@ function start(name) {
     let dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x;
     let dz = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0) + joy.y;
     const now = performance.now(), len = Math.hypot(dx, dz), moving = len > 0.05;
-    const frozen = meDown || now < lockUntil || !!riding;
+    const frozen = meDown || now < lockUntil || !!riding || armband.isOpen();
     if (frozen) { dx = dz = 0; }
     if (meDown && activity && !riding) cancelActivity();
     if (activity === 'swim' && !inPool(me.position)) cancelActivity();
@@ -498,6 +524,7 @@ function start(name) {
     if (moving && activity && !riding && !['crawl', 'climb', 'swim'].includes(activity)) cancelActivity();
     if (activityUntil && now >= activityUntil) {
       needs.complete(activity);
+      if (['eat', 'drink', 'restroom'].includes(activity)) armband.record(`Completed ${activity}`);
       $('hud').textContent = activity === 'restroom' ? 'Restroom visit complete.' : `${activity[0].toUpperCase() + activity.slice(1)} complete.`;
       cancelActivity();
     }
@@ -509,6 +536,7 @@ function start(name) {
       if (p === 1) { sportBall.position.set(0.55, 0.3, 0.3); gameBall.position.set(0.5, 0.3, 1.3); shot = null; }
     }
     needs.update(dt, activity);
+    if ((armbandTick += dt) >= 1) { armbandTick = 0; armband.update(); }
     if ((needsSave += dt) >= 10) { needsSave = 0; try { localStorage.setItem('vf-needs', JSON.stringify(needs)); } catch {} }
     if (moving || dragging) lastInput = now;
     const idleFor = (now - lastInput) / 1000;
@@ -568,7 +596,7 @@ function start(name) {
     stab = balanceFor({ slope: slopeNow, wet: weather === 'rain', mud: mudNow, load: carried ? Math.min(1, carried.userData.w / (stats.carryKg || 20)) : 0, hurt: meHurt, tired: vitals.tired ? 1 : 0, sprint: sprinting, agility: avatar.agility, level: avatar.level });
     if (moving && !frozen && grounded && Math.random() < stumbleRate(stab) * dt && vitals.trip()) { speedNow *= 0.3; $('hud').textContent = mudNow ? 'You slipped in the mud!' : 'You lost your footing on the slope!'; }
     const q = gov.sample(dt); if (q != null) applyQuality(q);
-    { const gp = pollGamepad(); if (gp) { joy.x = gp.x; joy.y = gp.y; camYaw -= gp.cam * dt * 2.5; keys.shift = gp.sprint; if (gp.jump) jump(); if (gp.grab) toggleCarry(); if (gp.wave) doEmote('wave'); if (gp.emotes) doEmote('cheer'); } }
+    { const gp = pollGamepad(); if (gp && !armband.isOpen()) { joy.x = gp.x; joy.y = gp.y; camYaw -= gp.cam * dt * 2.5; keys.shift = gp.sprint; if (gp.jump) jump(); if (gp.grab) toggleCarry(); if (gp.wave) doEmote('wave'); if (gp.emotes) doEmote('cheer'); } }
     if (moving && !frozen) meEmote = null;
 
     // social awareness: look at / greet the nearest player, wander gaze when distracted

@@ -1,0 +1,113 @@
+export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave }) {
+  const $ = id => document.getElementById(id);
+  let email = null, revision = 0, pending = null, busy = false, syncing = false, generation = 0;
+  const status = text => { $('accountStatus').textContent = text; };
+  const accountUI = () => {
+    $('accountForm').hidden = !!email;
+    $('accountLogout').hidden = !email;
+    document.querySelectorAll('[data-checkout]').forEach(button => { button.disabled = !email; });
+    if (!email) {
+      $('tokenBalance').textContent = 'Sign in to see your token balance.';
+      $('ticketBalance').textContent = 'Sign in to see your ticket balance.';
+    }
+  };
+  const showBalances = data => {
+    $('tokenBalance').textContent = `${data.balance} purchased virtual tokens`;
+    $('ticketBalance').textContent = `${data.ticketBalance} purchased virtual tickets`;
+  };
+  async function request(url, options = {}) {
+    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...options, headers: { 'Content-Type': 'application/json', ...options.headers } });
+    const data = await response.json();
+    if (!response.ok) { const error = new Error(data.error || 'Request failed'); error.status = response.status; error.data = data; throw error; }
+    return data;
+  }
+  function useServer(data) {
+    revision = data.revision;
+    if (data.state) replace(data.state);
+    showBalances(data);
+  }
+  async function adopt(data) {
+    if (email && email !== data.email) replace(null);
+    generation++; pending = null; email = data.email; accountUI();
+    if (data.state) useServer(data);
+    else {
+      revision = 0; showBalances(data);
+      pending = snapshot(); await flush();
+    }
+    status(`Signed in as ${email}. Armband sync enabled.`);
+  }
+  async function flush() {
+    if (syncing || !email || !pending) return;
+    syncing = true;
+    const version = generation;
+    while (pending && email && version === generation) {
+      const state = pending; pending = null;
+      try {
+        const data = await request('/api/state', { method: 'PUT', body: JSON.stringify({ state, revision, email }) });
+        if (version !== generation) break;
+        revision = data.revision;
+      } catch (error) {
+        if (version !== generation) break;
+        if (error.data?.accountChanged) {
+          pending = null; generation++; email = null; accountUI(); replace(null);
+          status('Account changed in another tab. Refreshing account.');
+        } else if (error.status === 409) {
+          pending = null; revision = error.data.revision; replace(error.data.state);
+          status('Another device changed your armband. Its version was loaded; please reapply your edits.');
+        } else if (error.status === 401) {
+          pending = null; email = null; generation++; accountUI(); replace(null); status('Session expired. Sign in again.');
+        } else { pending = pending || state; status('Sync failed; will retry.'); }
+        break;
+      }
+    }
+    syncing = false;
+  }
+  async function refresh() {
+    if (busy || syncing || pending) { if (pending) flush(); return; }
+    try {
+      const data = await request('/api/me');
+      if (busy || syncing || pending) return;
+      if (email !== data.email) await adopt(data);
+      else if (data.revision !== revision) { useServer(data); status('Armband refreshed from your account.'); }
+      else showBalances(data);
+    } catch (error) {
+      if (error.status === 401 && email) { generation++; email = null; pending = null; replace(null); accountUI(); status('Session expired. Sign in again.'); }
+      else if (!email) status(error.status === 401 ? 'Sign in to sync your armband.' : 'Accounts unavailable. Anonymous play still works.');
+    }
+  }
+  async function authenticate(route) {
+    if (busy) return;
+    if (!$('accountForm').reportValidity()) return;
+    busy = true;
+    try {
+      await request(`/api/${route}`, { method: 'POST', body: JSON.stringify({ email: $('accountEmail').value, password: $('accountPassword').value }) });
+      $('accountPassword').value = '';
+      await adopt(await request('/api/me'));
+    } catch (error) { status(error.message); }
+    finally { busy = false; }
+  }
+  $('accountForm').onsubmit = event => { event.preventDefault(); authenticate('login'); };
+  $('accountRegister').onclick = () => authenticate('register');
+  $('accountLogout').onclick = async () => {
+    if (busy) return; busy = true;
+    try {
+      await request('/api/logout', { method: 'POST' });
+      generation++; email = null; pending = null; accountUI(); replace(null); status('Signed out. Anonymous armband restored.');
+    } catch (error) { status(error.message); }
+    finally { busy = false; }
+  };
+  document.querySelectorAll('[data-checkout]').forEach(button => {
+    button.onclick = async () => {
+      document.querySelectorAll('[data-checkout]').forEach(item => { item.disabled = true; });
+      try { const data = await request('/api/checkout', { method: 'POST', body: JSON.stringify({ email, sku: button.dataset.checkout }) }); location.assign(data.url); }
+      catch (error) { status(error.message); accountUI(); }
+    };
+  });
+  const result = new URL(location.href).searchParams.get('checkout');
+  if (result) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    $('checkoutStatus').textContent = result === 'cancelled' ? 'Checkout cancelled; no purchase was added.' : 'Checkout returned. Your balance updates after Stripe confirms payment; this may take a little time.';
+  }
+  refresh(); setInterval(refresh, 10000);
+  return { save() { if (email) { demoBalanceSave(); pending = snapshot(); flush(); } else anonymousSave(); } };
+}

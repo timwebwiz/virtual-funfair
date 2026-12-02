@@ -32,6 +32,20 @@
  #activityPanel,#challenge{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:#1b1f3a;padding:16px;border-radius:12px;max-width:90vw;max-height:85vh;overflow:auto;text-align:center}
  #activityPanel button{padding:7px;margin:3px}
  #challenge meter{width:200px}
+ #armbandButton{position:fixed;right:8px;top:160px;z-index:4;display:none}
+ #armband{display:none;position:fixed;inset:5vh 5vw;z-index:7;background:#1b1f3a;border:2px solid #ffd23f;border-radius:16px;padding:16px;overflow:auto;max-width:800px;margin:auto;box-shadow:0 4px 30px #000b}
+ #armband.open{display:block}
+ #armband h2,#armband h3{margin:8px 0}
+ #armband p{margin:6px 0}
+ #armband .arm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+ #armband section{background:#ffffff10;border-radius:10px;padding:10px}
+ #armband button,#armband input,#armband select{font-size:14px;padding:7px;margin:3px}
+ #armband input{max-width:170px}
+ #armbandMap{width:100%;height:auto;background:#243456;border-radius:8px}
+ #armband .notice{color:#ffe49a}
+ #armband .arm-wide{grid-column:1/-1}
+ #armband .arm-row{border-top:1px solid #ffffff44;padding:8px 0;overflow-wrap:anywhere}
+ #armband textarea{max-width:100%;font:inherit}
 </style></head><body>
 <div id="ui"><div class="card">
  <h1>🎡 Virtual Funfair</h1>
@@ -48,6 +62,76 @@
 <input id="chat" placeholder="Say something + Enter" maxlength="120">
 <div id="park">🧹 Cleanliness <b id="cl">100</b>% · <span id="rd">Rides: all running</span></div>
 <button id="activities" style="display:none">Activities</button>
+<button id="armbandButton" aria-haspopup="dialog">⌚ Armband</button>
+<div id="armband" role="dialog" aria-modal="true" aria-labelledby="armbandTitle">
+ <button id="armbandClose" style="float:right">Close</button>
+ <h2 id="armbandTitle">⌚ Smart armband</h2>
+ <p class="notice">Game simulation only: no real-world tracking, messages to staff or emergency response. For a real emergency, contact local emergency services. Virtual purchases use Stripe Checkout.</p>
+ <div class="arm-grid">
+  <section><h3>Rides &amp; events</h3><div id="armbandRides"></div><p>Events: Target and ball timing games are available at their plaza facilities.</p><p id="armbandRecommend"></p></section>
+  <section><h3>Your park map</h3><p>Approximate game coordinates; not navigation or real-world location.</p><svg id="armbandMap" viewBox="0 0 200 200" role="img" aria-label="Map of in-game rides, facilities and your avatar"></svg><div id="armbandPlaces"></div>
+   <label>Favorite place <select id="armbandFavorite"></select></label></section>
+  <section><h3>Account &amp; virtual purchases</h3><p id="accountStatus" aria-live="polite">Checking account…</p><form id="accountForm"><label>Email <input id="accountEmail" type="email" autocomplete="email" required maxlength="254"></label><label>Password <input id="accountPassword" type="password" autocomplete="current-password" required minlength="10" maxlength="1024"></label><button type="submit">Sign in</button><button type="button" id="accountRegister">Register</button></form><button id="accountLogout" hidden>Sign out</button><p id="tokenBalance">Sign in to see your token balance.</p><p id="ticketBalance">Sign in to see your ticket balance.</p><button data-checkout="tokens_200_usd_500" disabled>Buy 200 virtual tokens for $5.00 USD</button><button data-checkout="tickets_10_usd_500" disabled>Buy 10 virtual tickets for $5.00 USD</button><button data-checkout="tickets_50_usd_2000" disabled>Buy 50 virtual tickets for $20.00 USD</button><button data-checkout="tickets_100_usd_3500" disabled>Buy 100 virtual tickets for $35.00 USD</button><p>Virtual tokens and tickets only; not admission or physical park goods. They cannot currently be spent. Balances are credited after payment confirmation, not on return from Checkout.</p><p id="checkoutStatus" aria-live="polite"></p></section>
+  <section><h3>Separate demo wallet</h3><p id="armbandBalance"></p><p>Free demo credits only; pretend purchases do not use purchased tokens or provide food or drinks.</p><button data-buy="snack">Buy pretend snack (3 credits)</button><button data-buy="drink">Buy pretend drink (2 credits)</button><p id="armbandPurchase" aria-live="polite"></p></section>
+  <section><h3>Activity &amp; scavenger hunt</h3><p>Visit the Ferris wheel, carousel, and target game entrances to collect stamps.</p><div id="armbandHunt"></div><p id="armbandStats"></p><div id="armbandHistory"></div></section>
+  <section class="arm-wide"><h3>Player actions &amp; emotions</h3>
+   <p>These controls affect your avatar in the park simulation. Fatigue, injury and chat can temporarily override your selected mood.</p>
+   <label>Avatar mood <select id="armbandMood"><option>neutral</option><option>happy</option><option>excited</option><option>sad</option><option>angry</option><option>tired</option><option>nervous</option></select></label>
+   <button id="armbandMoodApply">Set mood</button><span id="armbandMoodStatus"></span>
+   <label>Emote <select id="armbandEmote"><option value="wave">Wave</option><option value="bow">Bow</option><option value="namaste">Namaste</option><option value="handshake">Handshake</option><option value="nod">Nod</option><option value="cheer">Cheer</option><option value="dance">Dance</option><option value="point">Point</option><option value="shrug">Shrug</option><option value="stretch">Stretch</option><option value="belly">Belly laugh</option><option value="shakeHead">Shake head</option><option value="fist">Fist pump</option><option value="beckon">Beckon</option><option value="clap">Clap</option></select></label>
+   <button id="armbandEmoteApply">Play emote</button>
+   <label>Activity <select id="armbandActivity"><option value="sit">Sit</option><option value="lie">Lie down</option><option value="sleep">Sleep</option><option value="kneel">Kneel</option><option value="crawl">Crawl</option><option value="climb">Climb frame</option><option value="eat">Eat</option><option value="drink">Drink</option><option value="restroom">Restroom</option><option value="game">Target game</option><option value="sport">Ball game</option><option value="wheel">Ferris wheel</option><option value="carousel">Carousel</option><option value="stop">Stand / cancel / leave</option></select></label>
+   <button id="armbandActivityApply">Start activity</button>
+   <label>Quick action <select id="armbandAction"><option value="shout">Shout</option><option value="faint">Faint</option><option value="hurt">Simulate injury</option><option value="emergency">Simulate emergency</option><option value="maintenance">Request maintenance</option><option value="litter">Drop litter</option></select></label>
+   <button id="armbandActionApply">Do action</button><p id="armbandActionStatus" aria-live="polite"></p>
+  </section>
+  <section class="arm-wide"><h3>Wellness goals (local demo)</h3>
+   <p>Optional estimates use only avatar movement and in-game needs on this device. Pulse, steps and calories are simulated; no wearable or health data is connected. Not medical advice or a real health alert.</p>
+   <label><input id="wellnessEnabled" type="checkbox"> Enable local demo tracking</label>
+   <p id="wellnessSummary" aria-live="polite"></p><p id="wellnessAdvice"></p>
+   <div><label>Steps <progress id="wellnessProgresssteps" max="5000" value="0"></progress> <span id="wellnessValuesteps"></span></label></div>
+   <div><label>Calories <progress id="wellnessProgresscalories" max="200" value="0"></progress> <span id="wellnessValuecalories"></span></label></div>
+   <div><label>Active minutes <progress id="wellnessProgressactiveMinutes" max="30" value="0"></progress> <span id="wellnessValueactiveMinutes"></span></label></div>
+   <label>Step goal <input id="wellnessGoalSteps" type="number" min="100" max="100000" value="5000"></label>
+   <label>Calorie goal <input id="wellnessGoalCalories" type="number" min="10" max="5000" value="200"></label>
+   <label>Active-minute goal <input id="wellnessGoalActive" type="number" min="1" max="1440" value="30"></label>
+   <button id="wellnessSaveGoals">Save wellness goals</button><p id="wellnessStatus" aria-live="polite"></p>
+  </section>
+  <section><h3>Safety &amp; support</h3><p id="armbandAlerts"></p><p>These are game-state indicators, not safety monitoring.</p><button id="armbandSupport">Call in-game maintenance</button><button id="armbandEmergency">Simulate emergency</button><p id="armbandSupportStatus" aria-live="polite"></p></section>
+  <section><h3>Players &amp; group</h3><p>Use public park chat to talk to players. Group names and notifications below are local notes only; they do not track or notify anyone.</p><button id="armbandChat">Open public chat</button><div id="armbandPlayers"></div><label>Group member <input id="armbandMember" maxlength="20"></label><button id="armbandAdd">Add</button><div id="armbandGroup"></div><label>Group note <input id="armbandNote" maxlength="80"></label><button id="armbandNotify">Save local note</button><p id="armbandNotice" aria-live="polite"></p></section>
+  <section class="arm-wide"><h3>Group itinerary</h3>
+   <p>One simulated day, using your chosen times. Sharing changes only the member views in your own armband; signed-in state syncs to your other devices, not to group members.</p>
+   <label>View as <select id="planViewer"><option value="">Organizer</option></select></label>
+   <div id="planEditor">
+    <label>Activity <input id="planTitle" maxlength="60"></label>
+    <label>Start <input id="planStart" type="time"></label>
+    <label>Duration (minutes) <input id="planDuration" type="number" min="1" max="1440" value="30"></label>
+    <button id="planSave">Add activity</button><button id="planCancel" hidden>Cancel edit</button>
+   </div>
+   <p id="planStatus" aria-live="polite"></p><div id="planList"></div>
+  </section>
+  <section class="arm-wide"><h3>Notification demo</h3>
+   <p>Simulation only: no messages are sent to an armband or mobile app. Aggregate reports sync with your account when signed in.</p>
+   <fieldset><legend>Categories</legend>
+    <label><input type="checkbox" data-notification-category="itinerary"> Itinerary</label>
+    <label><input type="checkbox" data-notification-category="feedback"> Feedback</label>
+    <label><input type="checkbox" data-notification-category="park"> Park</label>
+    <label><input type="checkbox" data-notification-category="wellness"> Wellness</label>
+   </fieldset>
+   <label>Minimum priority <select id="notificationPriority"><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select></label>
+   <label>Simulated destination <select id="notificationDestination"><option value="armband">Armband</option><option value="mobile-app">Mobile app</option></select></label>
+   <label>Daily maximum <input id="notificationLimit" type="number" min="1" max="20"></label>
+   <label>Context <select id="notificationContext"><option value="normal">Normal</option><option value="quiet">Quiet (high priority only)</option></select></label>
+   <label><input type="checkbox" id="notificationMute"> Mute all</label>
+   <button id="notificationSnooze">Snooze 1 hour</button><button id="notificationUnsnooze">End snooze</button><span id="notificationSnoozeStatus"></span>
+   <p><label><input type="checkbox" id="notificationExperiment"> Simulated A/B experiment (alternating wording)</label></p>
+   <label>Test category <select id="notificationTestCategory"><option value="itinerary">Itinerary</option><option value="feedback">Feedback</option><option value="park">Park</option></select></label>
+   <label>Test priority <select id="notificationTestPriority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option></select></label>
+   <button id="notificationTest">Simulate notification</button><p id="notificationStatus" aria-live="polite"></p>
+   <div id="notificationReport"></div><button id="notificationReset">Clear demo report and inbox</button><div id="notificationInbox"></div>
+  </section>
+ </div>
+</div>
 <div id="activityPanel" role="dialog" aria-label="Activities">
  <strong>Activities</strong><p>Rest anywhere. Visit the marked facilities and ride entrances for other activities.</p>
  <div><button data-activity="sit">Sit</button><button data-activity="lie">Lie down</button><button data-activity="sleep">Sleep</button><button data-activity="kneel">Kneel</button><button data-activity="crawl">Crawl</button><button data-activity="climb">Climb frame</button><button data-activity="stop">Stand / cancel / leave ride</button></div>

@@ -1,6 +1,6 @@
 # Virtual Funfair
 
-Multiplayer 3-D funfair (Node + WebSocket server, Three.js client). Run: `npm install && npm start`, open http://localhost:3000.
+Multiplayer 3-D funfair (Node + WebSocket server, Three.js client). Requires Node.js 22.13 or newer. Run: `npm install && npm start`, open http://localhost:3000. Anonymous play works without payment or account configuration.
 
 Controls: WASD/arrows/joystick move · E shout · F faint · H injured · C severe emergency (touch buttons provided).
 Features: photo-based avatars, NPC security/medics/maintenance/visitors with pathfinding, first aid stations, ambulance and hospital, litter and ride repairs, player collision. Extra keys: R call maintenance, L drop litter. Avatar: customize look, clothing, accessories, height (cm) and build with M or the 🎨 button (saved locally). Movement is camera-relative: drag to orbit, wheel to zoom, Shift sprint, Space jump.
@@ -21,7 +21,44 @@ Long hair and ponytails use lightweight simulated locks that react to avatar mov
 
 Use **Activities** to sit, lie down, sleep or kneel (move to stand), or crawl while moving until you choose **Stand**. Walk into the marked pool to swim and walk out to leave; put down crates before entering. At the marked climbing frame, choose **Climb frame**, use W/up and S/down (or the joystick) to ascend and descend, and choose **Stand** to return to its foot. Food, drinks, restroom, target game and ball game are at labeled plaza facilities; care actions complete after four seconds and are cancelled by moving. The games use a timing meter and award XP for a hit. Visit a labeled ride entrance to board an open Ferris wheel or carousel; choose **Stand / cancel / leave ride** to exit. If a ride closes, riders are returned to its entrance.
 
+After entering the park, open **⌚ Armband** for live simulated ride status, game events, needs/interest-based recommendations, an approximate map and favorite place, and activity history. Wait times are not simulated. Visit both ride entrances and the target game to collect scavenger-hunt stamps and unlock the Explorer achievement; the existing timing games are available through Activities. The wallet starts with 20 demo credits and its pretend purchases have no real payment or gameplay effect. Anonymous armband state is stored in this browser. Signed-in accounts sync non-wallet armband state across devices; the separate demo-credit balance stays local.
+
+The armband also exposes avatar mood selection, emotes, game actions and park activities. These invoke the same simulation controls as the keyboard and Activities panel; they do not represent real-world health, emergency, or park-service actions.
+
+The armband can open public player chat and trigger the existing in-game maintenance or emergency simulation. Group names and notes are private reminders in your armband state, not live tracking or delivered notifications. Weather, ride alerts and map positions represent game state only, not real safety monitoring. No real staff or emergency services are contacted; for a real emergency contact local emergency services.
+
+The **Group itinerary** is a single-day local plan: add, edit, reorder, remove and explicitly share activities, then switch “View as” to a local member to see shared plans and add feedback or suggestions. Overlapping times are flagged, with up to three nearby available 15-minute-grid alternatives; choosing one moves the activity. Drafts remain hidden in member views. Sharing and feedback are simulated within your own armband state, not messages or multi-user collaboration; signed-in state syncs across your devices.
+
+**Notification demo** simulates itinerary, feedback, park and wellness notifications in a local inbox. Configure categories, minimum priority, simulated destination, daily delivery maximum (UTC day), quiet context, mute or one-hour snooze. Shared plan changes, feedback and opted-in wellness goal/advice events can generate simulated notifications; use the test button to try any category and priority. Optional A/B mode alternates two wordings, and the local report counts delivered, opened and suppressed simulations by variant. Marking an inbox item opened is a manual demo action, not personal tracking. Reset clears the report and inbox but does not bypass the daily limit. No notifications or analytics are sent remotely.
+
+**Wellness goals** are opt-in local estimates based on avatar movement and in-game needs. Steps and active minutes are estimated from movement; calories are illustrative, and the displayed pulse is only a movement-based demo value—not a wearable reading or physiological measurement. Set daily step, calorie and active-minute goals to see progress and simulated reminders. The estimates are not medical advice or real health alerts; they sync to your account when signed in.
+
 Food, water, comfort and rest decrease during play and affect stamina drain and recovery. Food and drink restore their respective needs; the restroom restores comfort; resting and sleeping restore rest. Very low food or water reduces the separate health meter; food, drink and sleep can restore it. This simplified meter does not replace treatment for injuries or medical emergencies. Needs are saved locally and do not decay while offline.
+
+## Accounts and virtual purchases
+
+Accounts use an email and password (at least 10 characters), scrypt password hashes and expiring, revocable server sessions. No email verification or password reset is implemented. Sign in using the armband; the first sign-in imports this browser's armband state only if the account has no saved state. Subsequently the server copy wins. Changes sync automatically and the account is refreshed every 10 seconds; if devices edit simultaneously, the server version wins and the other device must reapply its edits. Signing out restores the separate anonymous state. The browser's demo credits are never imported to the account wallet.
+
+Purchase **200 virtual tokens for USD $5.00**, or virtual ticket bundles of **10 for $5.00**, **50 for $20.00**, or **100 for $35.00**. Tickets and tokens are separate account balances; neither currently has an in-game spending feature. Tickets are virtual, not real park admission. Pretend snacks and drinks use separate free demo credits. Checkout redirects to Stripe; returning from Checkout does not prove payment. Only a verified paid webhook credits the appropriate ledger. Balance updates may take time, and webhook retries are safe.
+
+### Local setup
+
+1. Install Node.js 22.13+ and dependencies: `npm install`.
+2. Set `PUBLIC_ORIGIN=http://localhost:3000` and optionally `DATA_DIR=./data` (the default). Use a persistent, private directory; SQLite stores account, session, armband and payment ledger data there. Back up the database safely, including its WAL, using SQLite's backup facilities.
+3. For Checkout, set `STRIPE_SECRET_KEY` to a Stripe **test** secret key and `STRIPE_WEBHOOK_SECRET` to the webhook signing secret. Configure Stripe to send `checkout.session.completed` and `checkout.session.async_payment_succeeded` to `PUBLIC_ORIGIN/api/stripe/webhook`. For local testing, use the Stripe CLI to forward test events to `http://localhost:3000/api/stripe/webhook` and use the CLI's signing secret. Never put keys in source control.
+4. Run `npm start`; use Stripe test-mode payment methods only. Run tests with `npm test`; tests mock Checkout and sign local webhook fixtures, and do not contact Stripe.
+
+Example environment (replace placeholders locally; do not commit actual values):
+
+```sh
+export PUBLIC_ORIGIN=http://localhost:3000
+export DATA_DIR=./data
+export STRIPE_SECRET_KEY='<stripe-test-secret-key>'
+export STRIPE_WEBHOOK_SECRET='<stripe-webhook-signing-secret>'
+npm start
+```
+
+Without `PUBLIC_ORIGIN`, account endpoints are disabled; without both Stripe secrets, checkout and webhooks are disabled. `PUBLIC_ORIGIN` must be the exact externally visible origin without a trailing slash. Production requires HTTPS at a trusted reverse proxy, a persistent private `DATA_DIR`, restricted database access and secure backup. Cookies are marked Secure when `PUBLIC_ORIGIN` is HTTPS. Live Stripe keys are rejected unless `ALLOW_STRIPE_LIVE=true` is explicitly set; configuring real payments also requires operational review, webhook monitoring, and appropriate customer support. The in-memory IP rate limit is basic, resets on restart and treats reverse-proxied users as one IP; production needs a trusted edge rate limiter. No automatic refunds, disputes, token or ticket spending, email verification, password recovery or account deletion are implemented. Webhook delivery and ledger reconciliation must be monitored operationally. Armband preferences, wellness estimates, plans and simulated group notes are stored on the server for signed-in accounts; they are not sent as notifications to others.
 
 ## Avatar traits and state
 - **Self-reported traits** (customizer, M): strength, agility, endurance (1-10), mood, greeting style (wave/bow/namaste/handshake/nod) and interest. They change speed, jump, stamina, carrying and pushing, and how the avatar greets and idles.

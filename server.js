@@ -9,11 +9,13 @@ import { PAD } from './stockroom.js';
 import { LANGS } from './culture.js';
 import { ACTIVITIES, RIDES, LADDER, inPool, nearLadder } from './public/activities.js';
 import { createAccounts } from './accounts.js';
+import { PARK_AREAS } from './public/park-passes.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
 
 const accounts = createAccounts();
+const ENTRANCE = { id: 'entrance', label: 'Park entrance', x: 0, z: 26 };
 const server = http.createServer(async (req, res) => {
   if (await accounts.handle(req, res)) return;
   let url = decodeURIComponent(req.url.split('?')[0]);
@@ -37,6 +39,7 @@ let lastNpcIds = '';
 
 const send = (ws, m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
 const broadcast = (m, except) => wss.clients.forEach(c => c !== except && send(c, m));
+const publicPlayer = ({ ws: _ws, userId: _userId, guestPasses: _guestPasses, ...player }) => player;
 const MOODS = ['neutral', 'happy', 'excited', 'sad', 'angry', 'tired', 'nervous'];
 const EMOTES = ['wave', 'bow', 'namaste', 'handshake', 'cheer', 'dance', 'point', 'shrug', 'nod', 'stretch', 'belly', 'shakeHead', 'fist', 'beckon', 'clap'];
 const trait = v => Math.round(Math.min(10, Math.max(1, Number(v) || 5)));
@@ -76,28 +79,68 @@ const endRide = p => {
   broadcast({ t: 'move', id: p.id, x: p.x, y: 0, z: p.z, ry: p.ry, s: cleanState({}) }, p.ws);
 };
 
-wss.on('connection', ws => {
+wss.on('connection', (ws, req) => {
   const id = nextId++;
   ws.id = id;
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'join') {
-      const p = { id, name: String(m.name || 'Guest').slice(0, 20), avatar: cleanAvatar(m.avatar), dev: DEVICES.includes(m.dev) ? m.dev : 'keyboard', x: 0, z: 8, ry: 0, ws };
+      const userId = accounts.userIdFromRequest(req);
+      const savedArea = userId && accounts.currentArea(userId);
+      const area = PARK_AREAS.find(item => item.id === savedArea && accounts.hasAreaAccess(userId, item.id)) || ENTRANCE;
+      const p = { id, name: String(m.name || 'Guest').slice(0, 20), avatar: cleanAvatar(m.avatar), dev: DEVICES.includes(m.dev) ? m.dev : 'keyboard', x: area.x, z: area.z, ry: 0, area: area.id, userId, guestPasses: userId ? null : [{ kind: 'area', area: null }, { kind: 'full', area: null }], ws };
       players.set(id, p);
-      send(ws, { t: 'welcome', id, players: [...players.values()].map(({ ws: _w, ...q }) => q), npcs: world.roster(), stations: world.stationList(), obstacles: OBSTACLES, crates: crates.snapshot(), pad: PAD });
-      const { ws: _ws, ...player } = p;
-      broadcast({ t: 'join', player }, ws);
+      send(ws, { t: 'welcome', id, players: [...players.values()].map(publicPlayer), npcs: world.roster(), stations: world.stationList(), obstacles: OBSTACLES, crates: crates.snapshot(), pad: PAD });
+      broadcast({ t: 'join', player: publicPlayer(p) }, ws);
     } else if (m.t === 'move' && players.has(id)) {
       const p = players.get(id);
+      const currentArea = PARK_AREAS.find(item => item.id === p.area);
+      const currentAccess = p.userId
+        ? accounts.hasAreaAccess(p.userId, p.area)
+        : p.guestPasses.some(pass => pass.expiresAt > Date.now() && (pass.kind === 'full' || pass.area === p.area));
+      if (currentArea && !currentAccess) {
+        p.area = ENTRANCE.id; p.x = ENTRANCE.x; p.z = ENTRANCE.z;
+        send(ws, { t: 'area', id, area: p.area, label: ENTRANCE.label, x: p.x, z: p.z });
+      }
       const nx = num(m.x), nz = num(m.z);
+      const destinationArea = PARK_AREAS.find(item => Math.hypot(nx - item.x, nz - item.z) <= item.radius);
+      let canMove = true;
+      if (destinationArea && destinationArea.id !== p.area) {
+        if (p.userId) canMove = accounts.hasAreaAccess(p.userId, destinationArea.id);
+        else canMove = p.guestPasses.some(pass => pass.expiresAt > Date.now() && (pass.kind === 'full' || pass.area === destinationArea.id));
+        if (!canMove && Date.now() - (p.areaWarnAt || 0) > 1000) {
+          p.areaWarnAt = Date.now();
+          send(ws, { t: 'area-block', x: p.x, z: p.z, text: 'A valid day pass is required to enter that area.' });
+        }
+      }
       const onRide = p.ride === 'wheel' ? Math.abs(nx + 30) <= 11 && Math.abs(nz + 30) <= 2 :
         p.ride === 'carousel' ? Math.hypot(nx - 30, nz + 20) <= 6.5 : false;
-      if (onRide || (!p.ride && !blockedPoint(nx, nz, 0.3))) { p.x = nx; p.z = nz; }
+      if (canMove && (onRide || (!p.ride && !blockedPoint(nx, nz, 0.3)))) {
+        p.x = nx; p.z = nz;
+        if (destinationArea) p.area = destinationArea.id;
+      }
       p.ry = num(m.ry); p.s = cleanState(m.s);
       if (p.s.activity === 'swim' && !inPool(p)) p.s.activity = '';
       if (p.s.activity === 'climb' && !nearLadder(p)) p.s.activity = '';
       const y = Math.max(0, Math.min(p.ride ? 24 : p.s.activity === 'climb' ? LADDER.height : 8, Number(m.y) || 0));
       broadcast({ t: 'move', id, x: p.x, y, z: p.z, ry: p.ry, s: p.s }, ws);
+    } else if (m.t === 'area' && players.has(id)) {
+      const p = players.get(id), area = PARK_AREAS.find(item => item.id === m.area);
+      if (!area || p.ride || p.down || crates.list.some(c => c.by === p.id)) { send(ws, { t: 'note', text: 'Area travel unavailable right now.' }); return; }
+      if (p.userId) {
+        if (!accounts.hasAreaAccess(p.userId, area.id)) { send(ws, { t: 'note', text: 'A valid day pass is required for that area.' }); return; }
+      } else {
+        const now = Date.now();
+        let pass = p.guestPasses.find(item => item.expiresAt > now && (item.kind === 'full' || item.area === area.id));
+        if (!pass) {
+          pass = p.guestPasses.find(item => !item.expiresAt && (item.kind === 'full' || (item.kind === 'area' && item.area == null)));
+          if (!pass) { send(ws, { t: 'note', text: 'No unused guest pass is available for that area.' }); return; }
+          pass.area = area.id; pass.expiresAt = now + 86400000;
+        }
+      }
+      p.area = area.id; p.x = area.x; p.z = area.z;
+      send(ws, { t: 'area', id, area: area.id, label: area.label, x: p.x, z: p.z });
+      broadcast({ t: 'move', id, x: p.x, y: 0, z: p.z, ry: p.ry, s: cleanState({}) }, ws);
     } else if (m.t === 'ride' && players.has(id)) {
       const p = players.get(id), ride = typeof m.ride === 'string' && Object.hasOwn(RIDES, m.ride) ? RIDES[m.ride] : null;
       if (m.ride === null && p.ride) endRide(p);

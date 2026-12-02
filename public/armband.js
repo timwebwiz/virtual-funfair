@@ -224,7 +224,7 @@ export function recommendation({ needs, interest, faults, favorite }) {
   return faults.every(Boolean) ? 'Both rides are closed; try a plaza game.' : `Try the open ${faults[0] ? RIDES.carousel.label : RIDES.wheel.label}.`;
 }
 
-export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity }) {
+export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea }) {
   const $ = id => document.getElementById(id);
   let saved;
   try { saved = JSON.parse(localStorage.getItem('vf-armband') || '{}'); } catch { saved = {}; }
@@ -508,6 +508,7 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
   account = initAccount({
     snapshot: () => JSON.parse(JSON.stringify(state)),
     anonymousSave,
+    enterArea: travelArea,
     demoBalanceSave: () => {
       try {
         const anonymous = JSON.parse(localStorage.getItem('vf-armband') || '{}');

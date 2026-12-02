@@ -34,6 +34,15 @@ test('account sessions, sync authorization and verified idempotent purchases', a
   assert.equal(alice.status, 200); assert.match(alice.rawCookie, /HttpOnly; SameSite=Lax/);
   assert.equal((await api('/api/login', { method: 'POST', body: { email: 'alice@example.com', password: 'incorrect password' } })).data.error, 'Invalid email or password');
   const bob = await api('/api/register', { method: 'POST', body: { email: 'bob@example.com', password: 'long password' } });
+  const bobPasses = await api('/api/me', { cookie: bob.cookie });
+  assert.deepEqual(bobPasses.data.passes, { full: 1, area: 1, active: [] });
+  assert.equal((await api('/api/passes/purchase', { method: 'POST', cookie: bob.cookie, body: { email: 'bob@example.com', kind: 'full', currency: 'tokens' } })).status, 400);
+  assert.equal((await api('/api/passes/travel', { method: 'POST', cookie: bob.cookie, body: { email: 'bob@example.com', area: 'beachside' } })).data.pass.kind, 'area');
+  assert.equal((await api('/api/passes/travel', { method: 'POST', cookie: bob.cookie, body: { email: 'bob@example.com', area: 'downtown' } })).data.pass.kind, 'full');
+  const passDb = new DatabaseSync(`${dir}/funfair.sqlite`);
+  passDb.prepare('UPDATE park_passes SET expires_at=? WHERE user_id=2').run(Date.now() - 1);
+  passDb.close();
+  assert.equal((await api('/api/passes/travel', { method: 'POST', cookie: bob.cookie, body: { email: 'bob@example.com', area: 'midway' } })).status, 403);
   assert.equal((await api('/api/state', { method: 'PUT', body: { revision: 0, state: {} } })).status, 401);
   const first = await api('/api/state', { method: 'PUT', cookie: alice.cookie, body: { email: 'alice@example.com', revision: 0, state: { favorite: 'carousel', avatarMood: 'excited', balance: 99999, wallet: { tokens: 999 }, history: ['first'] } } });
   assert.equal(first.status, 200); assert.equal(first.data.revision, 1); assert.equal(first.data.state.balance, undefined); assert.equal(first.data.state.wallet, undefined); assert.equal(first.data.state.avatarMood, 'excited');
@@ -102,6 +111,19 @@ test('account sessions, sync authorization and verified idempotent purchases', a
     assert.equal(wallet.balance, 400);
     assert.equal((await api('/api/me', { cookie: bob.cookie })).data.ticketBalance, 0);
   }
+  const areaPass = await api('/api/passes/purchase', { method: 'POST', cookie: alice.cookie, body: { email: 'alice@example.com', kind: 'area', area: 'winter-wonderland', currency: 'tokens' } });
+  assert.equal(areaPass.status, 200);
+  assert.equal(areaPass.data.balance, 200);
+  assert.equal(areaPass.data.passes.area, 2);
+  const areaVisit = await api('/api/passes/travel', { method: 'POST', cookie: alice.cookie, body: { email: 'alice@example.com', area: 'winter-wonderland' } });
+  assert.equal(areaVisit.data.pass.kind, 'area');
+  assert.equal(areaVisit.data.passes.area, 1);
+  assert.equal(areaVisit.data.passes.active[0].area, 'winter-wonderland');
+  const fullPass = await api('/api/passes/purchase', { method: 'POST', cookie: alice.cookie, body: { email: 'alice@example.com', kind: 'full', currency: 'tickets' } });
+  assert.equal(fullPass.status, 200);
+  assert.equal(fullPass.data.ticketBalance, totalTickets - 20);
+  assert.equal(fullPass.data.passes.full, 2);
+  assert.equal((await api('/api/passes/purchase', { method: 'POST', cookie: alice.cookie, body: { email: 'bob@example.com', kind: 'full', currency: 'tickets' } })).status, 409);
   assert.equal((await api('/api/logout', { method: 'POST', cookie: alice.cookie })).status, 200);
   assert.equal((await api('/api/me', { cookie: alice.cookie })).status, 401);
   const login = await api('/api/login', { method: 'POST', body: { email: 'alice@example.com', password: 'long password' } });

@@ -1,19 +1,34 @@
-export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave }) {
+import { PARK_AREAS } from './park-passes.js';
+
+export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave, enterArea }) {
   const $ = id => document.getElementById(id);
   let email = null, revision = 0, pending = null, busy = false, syncing = false, generation = 0;
   const status = text => { $('accountStatus').textContent = text; };
+  const areaLabel = id => PARK_AREAS.find(area => area.id === id)?.label || id;
   const accountUI = () => {
     $('accountForm').hidden = !!email;
     $('accountLogout').hidden = !email;
     document.querySelectorAll('[data-checkout]').forEach(button => { button.disabled = !email; });
+    document.querySelectorAll('[data-pass-buy]').forEach(button => { button.disabled = !email; });
     if (!email) {
       $('tokenBalance').textContent = 'Sign in to see your token balance.';
       $('ticketBalance').textContent = 'Sign in to see your ticket balance.';
+      $('passInventory').textContent = 'Guest inventory: 1 full-day pass and 1 area-day pass.';
+      $('passCurrentArea').textContent = 'Guest destinations are available for this visit; sign in to save purchased passes.';
     }
   };
   const showBalances = data => {
     $('tokenBalance').textContent = `${data.balance} purchased virtual tokens`;
     $('ticketBalance').textContent = `${data.ticketBalance} purchased virtual tickets`;
+  };
+  const showPasses = data => {
+    if (!data.passes) return;
+    const active = data.passes.active.map(pass => {
+      const area = pass.kind === 'full' ? 'all park areas' : areaLabel(pass.area);
+      return `${area} until ${new Date(pass.expiresAt).toLocaleString()}`;
+    });
+    $('passInventory').textContent = `Unused: ${data.passes.full} full-day, ${data.passes.area} area-day. Active: ${active.join('; ') || 'none'}.`;
+    $('passCurrentArea').textContent = data.currentArea ? `Current destination: ${areaLabel(data.currentArea)}.` : 'Choose a destination to use a day pass.';
   };
   async function request(url, options = {}) {
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...options, headers: { 'Content-Type': 'application/json', ...options.headers } });
@@ -25,13 +40,14 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave 
     revision = data.revision;
     if (data.state) replace(data.state);
     showBalances(data);
+    showPasses(data);
   }
   async function adopt(data) {
     if (email && email !== data.email) replace(null);
     generation++; pending = null; email = data.email; accountUI();
     if (data.state) useServer(data);
     else {
-      revision = 0; showBalances(data);
+      revision = 0; showBalances(data); showPasses(data);
       pending = snapshot(); await flush();
     }
     status(`Signed in as ${email}. Armband sync enabled.`);
@@ -69,7 +85,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave 
       if (busy || syncing || pending) return;
       if (email !== data.email) await adopt(data);
       else if (data.revision !== revision) { useServer(data); status('Armband refreshed from your account.'); }
-      else showBalances(data);
+      else { showBalances(data); showPasses(data); }
     } catch (error) {
       if (error.status === 401 && email) { generation++; email = null; pending = null; replace(null); accountUI(); status('Session expired. Sign in again.'); }
       else if (!email) status(error.status === 401 ? 'Sign in to sync your armband.' : 'Accounts unavailable. Anonymous play still works.');
@@ -103,6 +119,37 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave 
       catch (error) { status(error.message); accountUI(); }
     };
   });
+  document.querySelectorAll('[data-pass-buy]').forEach(button => {
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const [kind, currency] = button.dataset.passBuy.split(':');
+        const data = await request('/api/passes/purchase', {
+          method: 'POST',
+          body: JSON.stringify({ email, kind, currency, area: $('passArea').value })
+        });
+        showBalances(data); showPasses(data);
+        $('passStatus').textContent = 'Pass purchased and added to your inventory.';
+      } catch (error) { $('passStatus').textContent = error.message; }
+      finally { accountUI(); }
+    };
+  });
+  $('travelParkArea').onclick = async () => {
+    $('travelParkArea').disabled = true;
+    try {
+      if (!email) {
+        $('passStatus').textContent = enterArea($('passArea').value) ? 'Traveling to selected area with a guest pass.' : 'The park connection is unavailable.';
+        return;
+      }
+      const data = await request('/api/passes/travel', { method: 'POST', body: JSON.stringify({ email, area: $('passArea').value }) });
+      showPasses(data);
+      const sent = enterArea(data.area);
+      $('passStatus').textContent = sent
+        ? `Now visiting ${areaLabel(data.area)}. Pass expires ${new Date(data.pass.expiresAt).toLocaleString()}.`
+        : `Pass activated for ${areaLabel(data.area)}. Reconnect to travel there.`;
+    } catch (error) { $('passStatus').textContent = error.message; }
+    finally { $('travelParkArea').disabled = false; accountUI(); }
+  };
   const result = new URL(location.href).searchParams.get('checkout');
   if (result) {
     history.replaceState(null, '', location.pathname + location.hash);

@@ -38,11 +38,21 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const welcome = nextMessage(a, m => m.t === 'welcome');
   a.send(JSON.stringify({ t: 'join', name: 'Rider' }));
   const id = (await welcome).id;
+  const blockedArea = nextMessage(a, m => m.t === 'area-block');
+  a.send(JSON.stringify({ t: 'move', x: 0, z: 45, ry: 0 }));
+  assert.match((await blockedArea).text, /day pass/i);
+  const riderArea = nextMessage(a, m => m.t === 'area' && m.area === 'home-on-the-range');
+  a.send(JSON.stringify({ t: 'area', area: 'home-on-the-range' }));
+  await riderArea;
   const observerWelcome = nextMessage(b, m => m.t === 'welcome');
   b.send(JSON.stringify({ t: 'join', name: 'Observer' }));
   const joined = await observerWelcome;
   assert.ok(joined.players.some(p => p.id === id));
   assert.ok(joined.players.every(p => !('ws' in p)));
+  assert.ok(joined.players.every(p => !('userId' in p) && !('guestPasses' in p)));
+  const observerArea = nextMessage(b, m => m.t === 'area' && m.area === 'home-on-the-range');
+  b.send(JSON.stringify({ t: 'area', area: 'home-on-the-range' }));
+  await observerArea;
   const shake = nextMessage(b, m => m.t === 'emote' && m.id === id);
   a.send(JSON.stringify({ t: 'emote', e: 'shakeHead' }));
   assert.equal((await shake).e, 'shakeHead');
@@ -69,6 +79,9 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const sanitized = (await invalidFace).avatar;
   assert.deepEqual([sanitized.skullShape, sanitized.chinShape, sanitized.nose, sanitized.chinSize, sanitized.eyeSize, sanitized.noseSize, sanitized.earShape, sanitized.earSize, sanitized.eyelidOpenness], ['round', 'round', 'none', 1.3, 0.7, 1, 'rounded', 1.3, 1]);
 
+  const poolArea = nextMessage(a, m => m.t === 'area' && m.area === 'beachside');
+  a.send(JSON.stringify({ t: 'area', area: 'beachside' }));
+  await poolArea;
   const swim = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === POOL.x && m.z === POOL.z);
   a.send(JSON.stringify({ t: 'move', x: POOL.x, z: POOL.z, s: { activity: 'swim' } }));
   assert.equal((await swim).s.activity, 'swim');

@@ -8,12 +8,12 @@ export const FACILITIES = [
   { id: 'sport', label: 'Ball game', x: 7, z: 10, color: '#4b9b66' }
 ];
 export const RIDES = {
-  wheel: { label: 'Ferris wheel', x: -30, z: -22 },
-  carousel: { label: 'Carousel', x: 30, z: -10 }
+  wheel: { label: 'Ferris wheel', x: -16, z: -22 },
+  carousel: { label: 'Carousel', x: 22, z: -16 }
 };
 export const RIDE_PERIMETERS = [
-  { ride: 'wheel', x: -30, z: -30, halfWidth: 12, halfDepth: 8, gateHalfWidth: 2 },
-  { ride: 'carousel', x: 30, z: -20, halfWidth: 8.5, halfDepth: 8.5, gateHalfWidth: 2 }
+  { ride: 'wheel', x: -16, z: -30, halfWidth: 12, halfDepth: 8, gateHalfWidth: 2 },
+  { ride: 'carousel', x: 22, z: -26, halfWidth: 8.5, halfDepth: 8.5, gateHalfWidth: 2 }
 ];
 export const RIDE_BARRIERS = RIDE_PERIMETERS.flatMap(({ ride, x, z, halfWidth, halfDepth, gateHalfWidth }) => {
   const frontZ = z + halfDepth;
@@ -31,11 +31,9 @@ export const inRidePerimeter = position => RIDE_PERIMETERS.some(p =>
 );
 export const nearRideEntrance = (position, range = 3) =>
   Object.values(RIDES).some(ride => Math.hypot(position.x - ride.x, position.z - ride.z) <= range);
-export const POOL = { x: 32, z: 30, radius: 5 };
 export const LADDER = { x: 20, z: 33, height: 4, range: 2 };
-export const inPool = position => Math.hypot(position.x - POOL.x, position.z - POOL.z) < POOL.radius;
 export const nearLadder = position => Math.hypot(position.x - LADDER.x, position.z - LADDER.z) <= LADDER.range;
-export const ACTIVITIES = ['sit', 'lie', 'sleep', 'kneel', 'crawl', 'climb', 'swim', 'eat', 'drink', 'restroom', 'game', 'sport', 'ride'];
+export const ACTIVITIES = ['sit', 'lie', 'sleep', 'kneel', 'crawl', 'climb', 'eat', 'drink', 'restroom', 'game', 'sport', 'ride'];
 
 export class Needs {
   constructor(saved = {}) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Needs, FACILITIES, RIDES, POOL, LADDER, inPool, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, scoreTiming } from '../public/activities.js';
+import { Needs, FACILITIES, RIDES, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, scoreTiming } from '../public/activities.js';
 import { Vitals } from '../public/playerstate.js';
 import { buildAvatar, animateAvatar } from '../public/avatar.js';
 import { World } from '../npc.js';
@@ -54,27 +54,20 @@ test('facilities require proximity and challenges score player timing', () => {
   assert.equal(scoreTiming(Math.PI / 6), true);
 });
 
-test('pool and climbing frame have distinct accessible bounds', () => {
-  assert.ok(inPool(POOL));
-  assert.equal(inPool({ x: POOL.x + POOL.radius, z: POOL.z }), false);
+test('climbing frame has accessible bounds and there is no pool', () => {
   assert.ok(nearLadder(LADDER));
   assert.equal(nearLadder({ x: LADDER.x + LADDER.range + 0.1, z: LADDER.z }), false);
-  assert.equal(inPool(LADDER), false);
-  assert.equal(isBlocked(POOL.x, POOL.z), true);
-  const crates = new Crates(), crate = crates.list[0];
-  const player = { x: POOL.x + POOL.radius, z: POOL.z };
-  crate.x = player.x; crate.z = player.z;
-  assert.equal(crates.push(player, crate.id, POOL.x + POOL.radius - 0.5, POOL.z), null);
+  assert.equal(isBlocked(32, 30), false);
 });
 
 test('ride barricades block service areas while keeping boarding gates open', () => {
-  assert.equal(isBlocked(-42, -30), true);
-  assert.equal(isBlocked(30 - 8.5, -20), true);
+  assert.equal(isBlocked(-28, -30), true);
+  assert.equal(isBlocked(22 - 8.5, -26), true);
   assert.equal(isBlocked(RIDES.wheel.x, RIDES.wheel.z), false);
   assert.equal(isBlocked(RIDES.carousel.x, RIDES.carousel.z), false);
-  assert.equal(inRidePerimeter({ x: -30, z: -26 }), true);
+  assert.equal(inRidePerimeter({ x: -16, z: -26 }), true);
   assert.equal(nearRideEntrance(RIDES.wheel), true);
-  assert.equal(nearRideEntrance({ x: -30, z: -26 }), false);
+  assert.equal(nearRideEntrance({ x: -16, z: -26 }), false);
 });
 
 test('beckoning invites a nearby available visitor without redirecting busy NPCs', () => {

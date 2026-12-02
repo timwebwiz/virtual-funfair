@@ -9,8 +9,8 @@ const MAX_LITTER = 60;
 const PRIORITY = { rideMajor: 4, rideMinor: 3, call: 3, spill: 3, litter: 1 };
 
 export const RIDE_DEFS = {
-  wheel: { name: 'ferris wheel', x: -30, z: -22, cycleSeconds: 42, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
-  carousel: { name: 'carousel', x: 30, z: -12, cycleSeconds: 14, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 }
+  wheel: { name: 'ferris wheel', x: -16, z: -22, cycleSeconds: 42, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
+  carousel: { name: 'carousel', x: 22, z: -18, cycleSeconds: 14, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 }
 };
 
 export const maintMethods = {

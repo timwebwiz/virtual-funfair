@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createHair, updateHair } from './hair.js';
+import { addModelParts } from './model-parts.js';
 
 // Photo -> avatar descriptor (small JSON sent to other players).
 // Extracts the face crop, skin tone, hair and clothing colours from the photo.
@@ -95,7 +96,7 @@ function makeEyelid(material, upper, eyeSize, openness) {
 }
 
 // Height scales the whole stylized body; build widens or narrows it.
-export function buildAvatar(input, eyeEnvironment = null) {
+export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
   const a = { ...defaultAvatar(), ...input };
   if (a.hat && a.hat[0] === '#') { a.accent = a.hat; a.hat = 'hardhat'; } // NPC work helmets
   const h = clamp(a.height, ...HEIGHT_RANGE) / 175, b = clamp(a.build, ...BUILD_RANGE);
@@ -262,6 +263,13 @@ export function buildAvatar(input, eyeEnvironment = null) {
   add(body, new THREE.CapsuleGeometry(0.18, 0.12, 8, 16), shirt, 0, 0.88, 0);
   const torso = add(upper, new THREE.CapsuleGeometry(0.22, 0.31, 8, 16), shirt, 0, 1.2, 0);
   torso.name = 'torso'; torso.scale.x = shoulders;
+  if (modelDetails) {
+    const base = new THREE.Color(a.vest || a.shirt);
+    const light = base.clone().lerp(new THREE.Color('#ffffff'), 0.35);
+    const metal = base.clone().lerp(new THREE.Color('#ffffff'), 0.7);
+    const detail = addModelParts(upper, modelDetails, [mat(light), mat(metal, 0.3)], 'scriptedAvatarDetail');
+    detail.scale.x = shoulders;
+  }
   if (a.vest) add(upper, new THREE.CylinderGeometry(0.235, 0.235, 0.3, 20, 1, true), new THREE.MeshStandardMaterial({ color: a.vest, side: THREE.DoubleSide, emissive: a.vest, emissiveIntensity: 0.25 }), 0, 1.15, 0);
   if (a.shirtStyle === 'hoodie') add(upper, new THREE.SphereGeometry(0.17, 16, 12), shirt, 0, 1.52, -0.13);
   if (a.backpack) { add(upper, new THREE.BoxGeometry(0.34, 0.45, 0.16), acc, 0, 1.2, -0.28); }

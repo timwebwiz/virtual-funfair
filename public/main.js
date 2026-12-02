@@ -6,8 +6,13 @@ import { createEyeReflections } from './eye-reflections.js';
 import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat, effectiveMood, IDLE_EMOTE, balanceFor, stumbleRate, slopeSpeed, cognitiveLoad, focusState } from './playerstate.js';
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
 import { detectDevice, pollGamepad, QualityGovernor } from './device.js';
-import { Needs, FACILITIES, RIDES, RIDE_BARRIERS, POOL, LADDER, inPool, nearLadder, nearbyFacility, scoreTiming } from './activities.js';
+import { Needs, FACILITIES, RIDES, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, scoreTiming } from './activities.js';
 import { initArmband } from './armband.js';
+import { createNature } from './nature.js';
+import { createNatureEducation } from './nature-education.js';
+import { loadWildlifeModels } from './wildlife-models.js';
+import { addModelParts } from './model-parts.js';
+import { createSky } from './sky.js';
 
 const dev = detectDevice();
 import { initCustomizer } from './customizer.js';
@@ -21,7 +26,8 @@ const stars = l => (l ? ' ' + '★'.repeat(l) : '');
 $('name').value = localStorage.getItem('vf-name') || '';
 const saveAvatar = () => { try { localStorage.setItem('vf-avatar', JSON.stringify(avatar)); } catch {} };
 let onAvatarChange = () => {};
-const customizer = initCustomizer({ root: $('custom'), get: () => avatar, set: a => { avatar = a; saveAvatar(); } });
+let parkDetails = null;
+const customizer = initCustomizer({ root: $('custom'), get: () => avatar, set: a => { avatar = a; saveAvatar(); }, getModelDetails: () => parkDetails?.avatar });
 const openCustom = () => { $('custom').style.display = 'flex'; customizer.show(); };
 const closeCustom = () => { $('custom').style.display = 'none'; customizer.hide(); onAvatarChange(); };
 $('custBtn').onclick = openCustom; $('custDone').onclick = closeCustom;
@@ -50,10 +56,29 @@ $('shot').onclick = () => {
   v.style.display = 'none'; $('shot').style.display = 'none';
   $('msg').textContent = 'Photo captured ✔';
 };
-$('go').onclick = () => { if (typeof AudioContext !== 'undefined') rideAudio = new AudioContext(); $('ui').style.display = 'none'; localStorage.setItem('vf-name', $('name').value); start($('name').value || 'Guest'); };
+$('go').onclick = async () => {
+  $('go').disabled = true;
+  if (typeof AudioContext !== 'undefined') rideAudio = new AudioContext();
+  $('msg').textContent = 'Loading park models…';
+  let models = null;
+  try {
+    const result = await loadWildlifeModels();
+    models = result.models; parkDetails = result.details;
+    if (result.errors.length) {
+      console.error('Unable to generate AngelScript models:', result.errors.join('; '));
+      $('natureRuntimeStatus').textContent = 'Some AngelScript models are unavailable; using simpler models.';
+    }
+  }
+  catch (error) {
+    console.error('Unable to load AngelScript models:', error);
+    $('natureRuntimeStatus').textContent = 'AngelScript models unavailable; using simplified models.';
+  }
+  $('ui').style.display = 'none'; localStorage.setItem('vf-name', $('name').value);
+  start($('name').value || 'Guest', models);
+};
 
 // ---------- World ----------
-function start(name) {
+function start(name, models) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
@@ -64,14 +89,28 @@ function start(name) {
   scene.background = new THREE.Color('#87ceeb');
   scene.fog = new THREE.Fog('#87ceeb', 40, 120);
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 300);
+  const skyDome = createSky(scene);
   addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
-  scene.add(new THREE.HemisphereLight('#fff', '#556', 0.9));
+  scene.add(new THREE.HemisphereLight('#fff', '#556', 0.55));
   const sun = new THREE.DirectionalLight('#fff', 2.2);
   sun.position.set(30, 50, 20); sun.castShadow = true;
-  Object.assign(sun.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50 });
-  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 1, far: 260 });
+  sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
   scene.add(sun);
+
+  // Shadow flags for meshes added after setup (avatars, NPCs, nature); sprites, points, grass and transparent surfaces are skipped.
+  let shadowScanAt = 0;
+  const scanShadows = now => {
+    if (now - shadowScanAt < 2000) return;
+    shadowScanAt = now;
+    scene.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || o.userData.shadowScanned) return;
+      o.userData.shadowScanned = true;
+      if (o.material?.transparent) return;
+      o.castShadow = true; o.receiveShadow = true;
+    });
+  };
 
   const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 64), new THREE.MeshStandardMaterial({ color: '#5aa95a' }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
@@ -88,6 +127,8 @@ function start(name) {
     const mud = new THREE.Mesh(new THREE.CircleGeometry(o.r, 32), new THREE.MeshStandardMaterial({ color: '#6b4a2b', roughness: 1 }));
     mud.rotation.x = -Math.PI / 2; mud.position.set(o.x, 0.02 + heightAt(o.x, o.z), o.z); mud.receiveShadow = true; scene.add(mud);
   }
+  const nature = createNature(scene, models, parkDetails);
+  const natureEducation = createNatureEducation();
   const buildPad = p => {
     const pad = new THREE.Mesh(new THREE.BoxGeometry(p.r * 2, 0.06, p.r * 2), new THREE.MeshStandardMaterial({ color: '#ffd400', emissive: '#7a6500' }));
     pad.position.set(p.x, 0.04, p.z); pad.receiveShadow = true; scene.add(pad);
@@ -96,6 +137,10 @@ function start(name) {
 
   // Ferris wheel
   const wheel = new THREE.Group();
+  if (parkDetails) addModelParts(wheel, parkDetails.wheel, [
+    new THREE.MeshStandardMaterial({ color: '#b8c2c7', metalness: 0.6, roughness: 0.3 }),
+    new THREE.MeshStandardMaterial({ color: '#f3d16b', metalness: 0.5, roughness: 0.35 })
+  ], 'scriptedWheel');
   const ring = new THREE.Mesh(new THREE.TorusGeometry(10, 0.25, 12, 64), new THREE.MeshStandardMaterial({ color: '#e63946', metalness: 0.5 }));
   wheel.add(ring);
   const cabins = [], cabinRestraints = [], wheelLights = [];
@@ -131,17 +176,21 @@ function start(name) {
     restraint.userData.indicator = lockIndicator; restraint.rotation.x = -1.05; cab.add(restraint); cabinRestraints.push(restraint);
     cab.position.set(Math.cos(a) * 10, Math.sin(a) * 10, 0); cab.castShadow = true; wheel.add(cab); cabins.push(cab);
   }
-  wheel.position.set(-30, 12, -30); scene.add(wheel);
+  wheel.position.set(-16, 12, -30); scene.add(wheel);
   for (const s of [-1, 1]) {
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 26), new THREE.MeshStandardMaterial({ color: '#555' }));
-    leg.position.set(-30, 12, -30 + s * 2); leg.rotation.x = s * 0.15; leg.castShadow = true; scene.add(leg);
+    leg.position.set(-16, 12, -30 + s * 2); leg.rotation.x = s * 0.15; leg.castShadow = true; scene.add(leg);
   }
 
   const beacons = [-1, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), new THREE.MeshStandardMaterial({ color: '#ffb000', emissive: '#ffb000' })));
-  beacons[0].position.set(-30, 25, -30); beacons[1].position.set(30, 9.2, -20); beacons.forEach(b => { b.visible = false; scene.add(b); });
+  beacons[0].position.set(-16, 25, -30); beacons[1].position.set(22, 9.2, -26); beacons.forEach(b => { b.visible = false; scene.add(b); });
 
   // Carousel
   const carousel = new THREE.Group(), horseRestraints = [], carouselLights = [];
+  if (parkDetails) addModelParts(carousel, parkDetails.carousel, [
+    new THREE.MeshStandardMaterial({ color: '#f3d16b', metalness: 0.5, roughness: 0.35 }),
+    new THREE.MeshStandardMaterial({ color: '#f9e1a3', roughness: 0.55 })
+  ], 'scriptedCarousel');
   carousel.add(new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 0.4, 32), new THREE.MeshStandardMaterial({ color: '#f4a261', roughness: 1 })));
   const roof = new THREE.Mesh(new THREE.ConeGeometry(7, 3, 32), new THREE.MeshStandardMaterial({ color: '#e76f51' }));
   roof.position.y = 6; carousel.add(roof);
@@ -177,7 +226,7 @@ function start(name) {
     }
     h.position.set(Math.cos(a) * 4, 1.6, Math.sin(a) * 4); h.rotation.y = -a; h.castShadow = true; carousel.add(h); horses.push(h);
   }
-  carousel.position.set(30, 0.2, -20); scene.add(carousel);
+  carousel.position.set(22, 0.2, -26); scene.add(carousel);
 
   // Booths with bunting
   for (let i = 0; i < 6; i++) {
@@ -197,7 +246,7 @@ function start(name) {
   };
   const tagged = (g, text) => { const t = nameTag(text); t.position.y = (g.userData.top || 2) + 0.25; g.add(t); return t; };
   const makePlayer = p => {
-    const g = buildAvatar(p.avatar || defaultAvatar(), eyeReflections.texture);
+    const g = buildAvatar(p.avatar || defaultAvatar(), eyeReflections.texture, parkDetails?.avatar);
     tagged(g, p.name + stars(p.avatar && p.avatar.level)); g.position.set(p.x, 0, p.z);
     g.userData = { tx: p.x, tz: p.z, try: p.ry, moving: false, name: p.name };
     scene.add(g); others.set(p.id, g); return g;
@@ -323,11 +372,6 @@ function start(name) {
     box.position.set(ride.x - 4.8, 0, ride.z + 1.5); scene.add(box);
   };
   Object.values(RIDES).forEach(ride => { buildRideSafetySign(ride); buildRideCallBox(ride); });
-  const pool = new THREE.Group();
-  pool.add(at(new THREE.Mesh(new THREE.CylinderGeometry(POOL.radius, POOL.radius, 0.12, 48), new THREE.MeshStandardMaterial({ color: '#b8d5d9' })), 0, 0.06, 0));
-  pool.add(at(new THREE.Mesh(new THREE.CylinderGeometry(POOL.radius - 0.2, POOL.radius - 0.2, 0.22, 48), new THREE.MeshStandardMaterial({ color: '#42a8c9', transparent: true, opacity: 0.75, roughness: 0.2 })), 0, 0.19, 0));
-  pool.add(at(nameTag('Swimming pool'), 0, 2.4, -POOL.radius));
-  pool.position.set(POOL.x, 0, POOL.z); scene.add(pool);
   const ladder = new THREE.Group(), ladderMaterial = new THREE.MeshStandardMaterial({ color: '#bd6b34', roughness: 0.7 });
   for (const x of [-0.5, 0.5]) ladder.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.12, LADDER.height + 0.4, 0.12), ladderMaterial), x, LADDER.height / 2, 0));
   for (let y = 0.3; y < LADDER.height; y += 0.4) ladder.add(at(new THREE.Mesh(new THREE.BoxGeometry(1, 0.09, 0.12), ladderMaterial), 0, y, 0));
@@ -404,7 +448,7 @@ function start(name) {
   };
   const addNpc = r => {
     if (npcs.has(r.id)) return;
-    const g = r.role === 'ambulance' ? buildAmbulance() : buildAvatar(r.look, eyeReflections.texture);
+    const g = r.role === 'ambulance' ? buildAmbulance() : buildAvatar(r.look, eyeReflections.texture, parkDetails?.avatar);
     if (r.duty === 'response') {
       const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.16), new THREE.MeshStandardMaterial({ color: '#c83932', roughness: 0.8 }));
       pack.position.set(0, 1.12, -0.2); g.add(pack);
@@ -442,11 +486,11 @@ function start(name) {
   };
   let meDown = false, meHurt = false, lockUntil = 0;
 
-  let me = buildAvatar(avatar, eyeReflections.texture), meTag = tagged(me, name + stars(avatar.level)); me.position.set(0, 0, 8); scene.add(me);
+  let me = buildAvatar(avatar, eyeReflections.texture, parkDetails?.avatar), meTag = tagged(me, name + stars(avatar.level)); me.position.set(0, 0, 8); scene.add(me);
   let vy = 0;
   const swapMe = () => { // rebuild own avatar after customization
     const pos = me.position.clone(), ry = me.rotation.y; scene.remove(me);
-    me = buildAvatar(avatar, eyeReflections.texture); meTag = tagged(me, name + stars(avatar.level)); me.position.copy(pos); me.rotation.y = ry; scene.add(me); setDown(me, meDown); reattach();
+    me = buildAvatar(avatar, eyeReflections.texture, parkDetails?.avatar); meTag = tagged(me, name + stars(avatar.level)); me.position.copy(pos); me.rotation.y = ry; scene.add(me); setDown(me, meDown); reattach();
   };
   onAvatarChange = () => { swapMe(); if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'avatar', avatar })); };
 
@@ -479,7 +523,7 @@ function start(name) {
   const doEmote = e => { if (meDown || activity || !EMOTES[e]) return false; meEmote = { e, at: performance.now() }; if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'emote', e })); return true; };
   const emoteState = (o, now) => { if (!o) return {}; const et = (now - o.at) / 1000; return et < emoteLen(o.e) ? { emote: o.e, et } : {}; };
   const carryingId = () => { for (const m of crates.values()) if (m.userData.by === myId) return m; return null; };
-  const toggleCarry = () => { if (meDown || activity || riding || inPool(me.position) || ws.readyState !== 1) return; ws.send(JSON.stringify({ t: carryingId() ? 'drop' : 'grab' })); };
+  const toggleCarry = () => { if (meDown || activity || riding || ws.readyState !== 1) return; ws.send(JSON.stringify({ t: carryingId() ? 'drop' : 'grab' })); };
   if (dev.kind === 'touch') $('hud').textContent = 'Joystick: move · drag: look · 📦 button: lift/drop crates · 😀: emotes';
   $('hud').insertAdjacentHTML('afterend', '<div id="vitals" style="position:fixed;bottom:8px;left:50%;transform:translateX(-50%);background:#000a;color:#fff;padding:4px 12px;border-radius:12px;font:13px sans-serif;z-index:3;width:max-content;max-width:90vw;text-align:center"></div><div id="emotes" style="position:fixed;bottom:72px;right:12px;display:none;flex-wrap:wrap;gap:6px;max-width:260px;justify-content:flex-end;z-index:4"></div><button id="emoBtn" aria-label="Emotes" style="position:fixed;bottom:16px;right:12px;width:52px;height:52px;border-radius:50%;font-size:24px;padding:0;z-index:4">😀</button>');
   const bar = $('emotes');
@@ -573,7 +617,7 @@ function start(name) {
       if (riding) { rideSeat = m.seat; rideHudStage = ''; activity = 'ride'; meEmote = null; armband.record(`Boarded ${RIDES[riding].label}`); $('hud').textContent = `Boarding is open for the ${RIDES[riding].label}. Two different operators will check restraints before dispatch.`; }
       else { rideHudStage = ''; activity = ''; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
     }
-    else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; delete u.parts; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
+    else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture, parkDetails?.avatar); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; delete u.parts; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
     else if (m.t === 'move') { const g = others.get(m.id); if (g) Object.assign(g.userData, { tx: m.x, ty: m.y || 0, tz: m.z, try: m.ry, s: m.s }); }
     else if (m.t === 'voicePose') { const g = others.get(m.id); if (g) g.userData.voicePose = { shape: m.shape, at: performance.now() }; }
     else if (m.t === 'emote') { const g = others.get(m.id); if (g) { g.userData.emote = { e: m.e, at: performance.now() }; const me2 = emoteState(meEmote, performance.now()); if (m.e === 'handshake' && me2.emote === 'handshake' && Math.hypot(g.position.x - me.position.x, g.position.z - me.position.z) < 3.5) $('hud').textContent = `🤝 You shook hands with ${g.userData.name}!`; } }
@@ -613,9 +657,25 @@ function start(name) {
   };
   const startActivity = action => {
     $('activityPanel').style.display = 'none';
+    if (action === 'observe') { $('hud').textContent = nature.observe(me.position); return; }
+    if (['insects', 'exhibit', 'tourStart', 'tourNext', 'workshopStart', 'workshopNext'].includes(action)) {
+      if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
+        $('hud').textContent = 'Stand on the ground and put down any crate before using nature activities.'; return;
+      }
+      const actions = {
+        insects: () => nature.observeInsects(me.position),
+        exhibit: () => natureEducation.exhibit(me.position),
+        tourStart: () => natureEducation.startTour(me.position),
+        tourNext: () => natureEducation.continueTour(me.position),
+        workshopStart: () => natureEducation.startWorkshop(me.position),
+        workshopNext: () => natureEducation.workshopStep(me.position)
+      };
+      $('hud').textContent = actions[action]();
+      if (natureEducation.planted && !nature.plantedFlowers.visible) nature.plantDemo(me.position);
+      return;
+    }
     if (action === 'stop') { cancelActivity(); return; }
     if (meDown || riding || carryingId()) { $('hud').textContent = 'Stand up and put down any crate before starting an activity.'; return; }
-    if (inPool(me.position)) { $('hud').textContent = 'Leave the pool before starting another activity.'; return; }
     if (me.position.y - heightAt(me.position.x, me.position.z) > 0.1) { $('hud').textContent = 'Land before starting an activity.'; return; }
     if (action === 'climb' && (!nearLadder(me.position) || meHurt)) { $('hud').textContent = 'Approach the climbing frame without an injury to climb.'; return; }
     if (action === 'wheel' || action === 'carousel') {
@@ -672,7 +732,7 @@ function start(name) {
     if (k === 'r') callMaint();
     if (k === 'l') dropLitter();
   });
-  const jump = () => { if (!activity && !riding && !inPool(me.position) && me.position.y - heightAt(me.position.x, me.position.z) <= 0.001 && !meDown && !meHurt && !vitals.winded && vitals.stamina > 10) { vy = stats.jump * (carryingId() ? 0.7 : 1); vitals.stamina -= 8; } };
+  const jump = () => { if (!activity && !riding && me.position.y - heightAt(me.position.x, me.position.z) <= 0.001 && !meDown && !meHurt && !vitals.winded && vitals.stamina > 10) { vy = stats.jump * (carryingId() ? 0.7 : 1); vitals.stamina -= 8; } };
   const shout = () => { if (meDown) return; act('shout'); $('hud').textContent = 'You shouted! Security may come over.'; };
   const faint = () => { if (meDown) return; act('faint'); meDown = true; setDown(me, true); $('hud').textContent = 'You fainted. Wait for a medic.'; };
   const callMaint = () => { act('maint'); $('hud').textContent = 'You called maintenance. Help is on the way.'; };
@@ -747,9 +807,7 @@ function start(name) {
     const frozen = meDown || now < lockUntil || !!riding || armband.isOpen();
     if (frozen) { dx = dz = 0; }
     if (meDown && activity && !riding) cancelActivity();
-    if (activity === 'swim' && !inPool(me.position)) cancelActivity();
-    if (!activity && !frozen && !carryingId() && inPool(me.position)) { activity = 'swim'; meEmote = null; }
-    if (moving && activity && !riding && !['crawl', 'climb', 'swim'].includes(activity)) cancelActivity();
+    if (moving && activity && !riding && !['crawl', 'climb'].includes(activity)) cancelActivity();
     if (activityUntil && now >= activityUntil) {
       needs.complete(activity);
       if (['eat', 'drink', 'restroom'].includes(activity)) armband.record(`Completed ${activity}`);
@@ -769,7 +827,7 @@ function start(name) {
     if (moving || dragging) lastInput = now;
     const idleFor = (now - lastInput) / 1000;
     const temp = feelTemp(clockMin, weather), carried = carryingId();
-    const wantSprint = !['crawl', 'climb', 'swim'].includes(activity) && (!!keys.shift || len > 0.95);
+    const wantSprint = !['crawl', 'climb'].includes(activity) && (!!keys.shift || len > 0.95);
     const sprinting = vitals.update(dt, { sprinting: wantSprint, moving: moving && !frozen, hurt: meHurt, activity, staminaFactor: needs.staminaFactor }, { ...stats, drain: stats.drain * (temp === 'hot' ? 1.3 : 1) });
     if (vitals.winded && !wasWinded) $('hud').textContent = 'You are out of breath. Rest a moment!';
     wasWinded = vitals.winded;
@@ -783,13 +841,12 @@ function start(name) {
       const load = carried ? Math.max(0.5, 1 - carried.userData.w / (stats.carryKg * 2.4)) : 1;
       const target0 = (meHurt ? 0.5 : 1) * stats.walk * (sprinting ? stats.sprintMul : 1) * Math.sqrt(Math.max(me.userData.top, 1.4) / 2) * Math.min(len, 1) * load * pushF * (vitals.stumble > 0 ? 0.4 : 1) * (vitals.winded ? 0.75 : 1);
       slopeNow = slopeAlong(me.position.x, me.position.z, wx, wz); mudNow = onMud(me.position.x, me.position.z);
-      const target = target0 * slopeSpeed(slopeNow) * (mudNow ? 0.55 : 1) * (activity === 'crawl' ? 0.25 : activity === 'swim' ? 0.45 : 1);
+      const target = target0 * slopeSpeed(slopeNow) * (mudNow ? 0.55 : 1) * (activity === 'crawl' ? 0.25 : 1);
       const grip = weather === 'rain' || mudNow ? 3 + stats.grip * 0.5 : 12; // wet ground: slower to start and stop
       speedNow += (target - speedNow) * Math.min(1, dt * grip);
       const px = me.position.x, pz = me.position.z;
       me.position.x = THREE.MathUtils.clamp(px + wx * speedNow * dt, -75, 75);
       me.position.z = THREE.MathUtils.clamp(pz + wz * speedNow * dt, -75, 75);
-      if (carried && !inPool({ x: px, z: pz }) && inPool(me.position)) { me.position.x = px; me.position.z = pz; speedNow = 0; $('hud').textContent = 'Put down the crate before entering the pool.'; }
       const bx = me.position.x, bz = me.position.z;
       collide(me.position);
       if (sprinting && Math.hypot(me.position.x - bx, me.position.z - bz) > 0.1 && Math.random() < tripChance(stats) * dt * 10 && vitals.trip()) { speedNow *= 0.3; $('hud').textContent = 'You stumbled over an obstacle!'; }
@@ -801,7 +858,7 @@ function start(name) {
 
     // pushing crates
     let pushing = false;
-    if (!meDown && !['crawl', 'climb', 'swim'].includes(activity)) crates.forEach(m => {
+    if (!meDown && !['crawl', 'climb'].includes(activity)) crates.forEach(m => {
       const u = m.userData; if (u.by != null) return;
       const ox = u.x - me.position.x, oz = u.z - me.position.z, d = Math.hypot(ox, oz), min = u.sz * 0.6 + 0.35;
       if (d >= min) return;
@@ -820,6 +877,7 @@ function start(name) {
     }
     const floorY = heightAt(me.position.x, me.position.z) + (meDown ? 0.25 : 0);
     if (!riding && activity !== 'climb') { vy -= 18 * dt; me.position.y = Math.max(floorY, me.position.y + vy * dt); if (me.position.y === floorY) vy = 0; }
+    nature.update(t, me.position, dev.reduceMotion);
     const grounded = me.position.y - floorY < 0.05;
     stab = balanceFor({ slope: slopeNow, wet: weather === 'rain', mud: mudNow, load: carried ? Math.min(1, carried.userData.w / (stats.carryKg || 20)) : 0, hurt: meHurt, tired: vitals.tired ? 1 : 0, sprint: sprinting, agility: avatar.agility, level: avatar.level });
     if (moving && !frozen && grounded && Math.random() < stumbleRate(stab) * dt && vitals.trip()) { speedNow *= 0.3; $('hud').textContent = mudNow ? 'You slipped in the mud!' : 'You lost your footing on the slope!'; }
@@ -908,6 +966,7 @@ function start(name) {
     });
     const night = clockMin < 360 || clockMin > 1200, dusk = (clockMin > 1020 && clockMin <= 1200) || (clockMin >= 360 && clockMin < 480);
     const lit = night ? 0.25 : dusk ? 0.6 : 1;
+    scanShadows(performance.now());
     sun.intensity = 2.2 * lit * (weather === 'rain' ? 0.5 : 1);
     const target = night ? new THREE.Color('#0b1030') : weather === 'rain' ? sky.rain : dusk ? new THREE.Color('#ff9a6b') : sky.clear;
     scene.background.lerp(target, 0.02); scene.fog.color.copy(scene.background);
@@ -935,6 +994,7 @@ function start(name) {
     camera.position.lerp(new THREE.Vector3(me.position.x + Math.sin(camYaw) * camDist, me.position.y + 4.5 * camDist / 8 + 0.5, me.position.z + Math.cos(camYaw) * camDist), 0.15);
     camera.lookAt(me.position.x, me.position.y + 1.3 * (me.userData.top || 2) / 2, me.position.z);
     if (t - lastEyeReflection >= (lite ? 12 : 5)) { eyeReflections.update(me); lastEyeReflection = t; }
+    skyDome.update({ clockMin, weather, dt, t, reduceMotion: dev.reduceMotion, lite, camera, light: sun });
     renderer.render(scene, camera);
   });
 }

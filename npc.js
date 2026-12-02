@@ -30,11 +30,28 @@ const KIT = 6;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const randomLook = () => ({
+const randomLook = (base = {}, visitor = false) => ({
   skin: pick(['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac']),
   hair: pick(['#222', '#4a3020', '#a0522d', '#d4a017', '#999']),
-  shirt: '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0'),
-  pants: pick(['#334155', '#1e3a5f', '#4b5563', '#6b4f3a'])
+  eyes: pick(['#59402f', '#3b6b82', '#4b6f44', '#6b4c3b']),
+  shirt: visitor ? '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0') : '#3b82f6',
+  pants: visitor ? pick(['#334155', '#1e3a5f', '#4b5563', '#6b4f3a']) : '#334155',
+  hairStyle: pick(['short', 'long', 'bun', 'mohawk', 'ponytail', 'curly', 'bald']),
+  shirtStyle: visitor ? pick(['short', 'long', 'hoodie']) : 'short',
+  pantsStyle: visitor ? pick(['long', 'shorts']) : 'long',
+  hat: visitor ? pick(['none', 'cap', 'beanie', 'tophat']) : 'none',
+  glasses: pick(['none', 'round', 'shades']),
+  skullShape: pick(['round', 'oval', 'wide']),
+  chinShape: pick(['round', 'pointed', 'square']),
+  chinSize: rnd(0.85, 1.15),
+  eyeSize: rnd(0.9, 1.1),
+  nose: pick(['none', 'small', 'wide', 'straight', 'upturned']),
+  noseSize: rnd(0.9, 1.1),
+  earShape: pick(['rounded', 'attached', 'pointed']),
+  earSize: rnd(0.9, 1.1),
+  faceFeature: pick(['none', 'freckles', 'beard']),
+  walkStyle: pick(['standard', 'relaxed', 'energetic']),
+  ...base
 });
 
 export class World {
@@ -65,8 +82,8 @@ export class World {
     const n = {
       id: this.nextId++, role, name: duty === 'supervisor' ? 'Sgt. Alvarez' : role === 'medic' ? NAMES.medic[this.npcs.filter(o => o.role === 'medic').length % 4] : role === 'maintenance' ? NAMES.maintenance[(this.maintCount = (this.maintCount || 0) + 1) % 6] : pick(NAMES[role]),
       spd: rnd(0.85, 1.15), station, kit: KIT, duty, post: duty === 'guard' ? POSTS[this.npcs.filter(o => o.duty === 'guard').length % POSTS.length] : null, senseT: 0,
-      look: duty === 'supervisor' ? { ...LOOKS.security, vest: '#ff6b00' } : LOOKS[role] || randomLook(), x: x + rnd(-4, 4), z: z + rnd(-2, 2), ry: 0,
-      state: 'idle', tx: 0, tz: 0, wait: rnd(0, 3), target: null, down: false, say: '', sayT: 0, mood: 'happy', cool: 0, pi: Math.floor(Math.random() * PATROL.length)
+      look: randomLook(duty === 'supervisor' ? { ...LOOKS.security, vest: '#ff6b00' } : LOOKS[role] || {}, role === 'visitor'), x: x + rnd(-4, 4), z: z + rnd(-2, 2), ry: 0,
+      state: 'idle', tx: 0, tz: 0, wait: rnd(0, 3), target: null, down: false, say: '', sayT: 0, mood: role === 'visitor' ? 'happy' : 'neutral', cool: 0, pi: Math.floor(Math.random() * PATROL.length)
     };
     this.npcs.push(n); return n;
   }
@@ -563,7 +580,15 @@ export class World {
   snapshot() {
     return {
       t: 'npcs', ...this.maintSnapshot(), angles: this.rideAngles, w: this.weather, c: Math.round(this.clock), a: Math.round(this.alert * 10) / 10,
-      n: this.npcs.map(n => ({ id: n.id, x: +n.x.toFixed(2), z: +n.z.toFixed(2), r: +n.ry.toFixed(2), d: n.down ? 1 : 0, s: n.say, e: n.siren ? 1 : 0, m: n.state === 'walk' || n.state === 'beckon' || n.state === 'drive' || (n.state === 'dump') || n.state === 'respond' || n.state === 'flee' || n.state === 'shelter' || n.state === 'haul' || n.state === 'fetch' ? 1 : 0, g: n.gest || '' }))
+      n: this.npcs.map(n => ({
+        id: n.id, x: +n.x.toFixed(2), z: +n.z.toFixed(2), r: +n.ry.toFixed(2), d: n.down ? 1 : 0,
+        s: n.say, e: n.siren ? 1 : 0,
+        m: ['walk', 'beckon', 'drive', 'dump', 'respond', 'flee', 'shelter', 'haul', 'fetch'].includes(n.state) ? 1 : 0,
+        g: n.state === 'talk' ? (n.role === 'visitor' ? 'wave' : 'nod') : n.state === 'beckon' ? 'beckon' : n.gest || '',
+        mo: n.mood || 'neutral', ac: n.state === 'treat' ? 'kneel' : '',
+        h: n.hurt ? 1 : 0, tr: n.tired || 0, sp: ['respond', 'flee'].includes(n.state) ? 1 : 0,
+        v: n.spd || 1
+      }))
     };
   }
   roster() { return this.npcs.map(n => ({ id: n.id, role: n.role, name: n.name, look: n.look })); }

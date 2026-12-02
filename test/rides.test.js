@@ -6,9 +6,9 @@ import { once } from 'node:events';
 import WebSocket from 'ws';
 import { POOL, LADDER } from '../public/activities.js';
 
-function nextMessage(socket, predicate) {
+function nextMessage(socket, predicate, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { socket.off('message', onMessage); reject(new Error('Timed out waiting for server message')); }, 5000);
+    const timer = setTimeout(() => { socket.off('message', onMessage); reject(new Error('Timed out waiting for server message')); }, timeoutMs);
     const onMessage = data => {
       const message = JSON.parse(data);
       if (!predicate(message)) return;
@@ -99,10 +99,17 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const denied = nextMessage(a, m => m.t === 'note');
   a.send(JSON.stringify({ t: 'ride', ride: 'wheel' }));
   assert.match((await denied).text, /approach/i);
+  const remoteEmergency = nextMessage(a, m => m.t === 'note');
+  a.send(JSON.stringify({ t: 'ride-emergency', ride: 'wheel' }));
+  assert.match((await remoteEmergency).text, /call box/i);
 
   const moved = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === -30 && m.z === -22);
   a.send(JSON.stringify({ t: 'move', x: -30, z: -22, ry: 0, s: { lk: 0.9 } }));
   assert.equal((await moved).s.lk, 0.9);
+  const fenced = nextMessage(b, m => m.t === 'move' && m.id === id);
+  a.send(JSON.stringify({ t: 'move', x: -39, z: -26, ry: 0 }));
+  const fenceState = await fenced;
+  assert.deepEqual([fenceState.x, fenceState.z], [-30, -22]);
   const boarded = nextMessage(a, m => m.t === 'ride' && m.ride === 'wheel');
   a.send(JSON.stringify({ t: 'ride', ride: 'wheel' }));
   assert.equal((await boarded).seat, 0);
@@ -112,6 +119,9 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const secondSeat = nextMessage(b, m => m.t === 'ride' && m.ride === 'wheel');
   b.send(JSON.stringify({ t: 'ride', ride: 'wheel' }));
   assert.equal((await secondSeat).seat, 1);
+  const assistance = nextMessage(a, m => m.t === 'note');
+  a.send(JSON.stringify({ t: 'ride-assist', ride: 'wheel' }));
+  assert.match((await assistance).text, /operator has been notified/i);
   const inRide = nextMessage(b, m => m.t === 'move' && m.id === id && m.s.activity === 'ride');
   a.send(JSON.stringify({ t: 'move', x: -20, y: 21, z: -30, ry: 0, s: { activity: 'ride' } }));
   const position = await inRide;
@@ -119,7 +129,17 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   assert.equal(position.y, 21);
   assert.equal(position.z, -30);
 
+  const checksStart = nextMessage(a, m => m.t === 'npcs' && m.ops?.wheel?.phase === 'checking', 12000);
+  await checksStart;
+  const dispatched = nextMessage(a, m => m.t === 'npcs' && m.ops?.wheel?.phase === 'running', 12000);
+  assert.deepEqual((await dispatched).ops.wheel.lockedSeats, [0, 1]);
+  const unableToLeave = nextMessage(b, m => m.t === 'note');
+  b.send(JSON.stringify({ t: 'ride', ride: null }));
+  assert.match((await unableToLeave).text, /remain seated/i);
+
   const ejected = nextMessage(a, m => m.t === 'ride' && m.ride === null);
-  a.send(JSON.stringify({ t: 'act', a: 'faint' }));
+  const stopped = nextMessage(a, m => m.t === 'note');
+  a.send(JSON.stringify({ t: 'ride-emergency', ride: 'wheel' }));
+  assert.match((await stopped).text, /responders are on the way/i);
   assert.deepEqual(await ejected, { t: 'ride', ride: null, x: -30, z: -22 });
 });

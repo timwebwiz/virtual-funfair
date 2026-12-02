@@ -11,6 +11,26 @@ export const RIDES = {
   wheel: { label: 'Ferris wheel', x: -30, z: -22 },
   carousel: { label: 'Carousel', x: 30, z: -10 }
 };
+export const RIDE_PERIMETERS = [
+  { ride: 'wheel', x: -30, z: -30, halfWidth: 12, halfDepth: 8, gateHalfWidth: 2 },
+  { ride: 'carousel', x: 30, z: -20, halfWidth: 8.5, halfDepth: 8.5, gateHalfWidth: 2 }
+];
+export const RIDE_BARRIERS = RIDE_PERIMETERS.flatMap(({ ride, x, z, halfWidth, halfDepth, gateHalfWidth }) => {
+  const frontZ = z + halfDepth;
+  const side = sideX => ({ ride, x: sideX, z, length: halfDepth * 2, width: 0.3 });
+  const frontWidth = halfWidth - gateHalfWidth;
+  return [
+    side(x - halfWidth), side(x + halfWidth),
+    { ride, x, z: z - halfDepth, length: 0.3, width: halfWidth * 2 },
+    { ride, x: x - (halfWidth + gateHalfWidth) / 2, z: frontZ, length: 0.3, width: frontWidth },
+    { ride, x: x + (halfWidth + gateHalfWidth) / 2, z: frontZ, length: 0.3, width: frontWidth }
+  ];
+});
+export const inRidePerimeter = position => RIDE_PERIMETERS.some(p =>
+  Math.abs(position.x - p.x) <= p.halfWidth && Math.abs(position.z - p.z) <= p.halfDepth
+);
+export const nearRideEntrance = (position, range = 3) =>
+  Object.values(RIDES).some(ride => Math.hypot(position.x - ride.x, position.z - ride.z) <= range);
 export const POOL = { x: 32, z: 30, radius: 5 };
 export const LADDER = { x: 20, z: 33, height: 4, range: 2 };
 export const inPool = position => Math.hypot(position.x - POOL.x, position.z - POOL.z) < POOL.radius;

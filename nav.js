@@ -1,5 +1,5 @@
 // Grid navigation: static obstacles (rides, booths, stations, hospital) + A* with line-of-sight smoothing.
-import { POOL } from './public/activities.js';
+import { POOL, RIDE_BARRIERS } from './public/activities.js';
 const MIN = -80, N = 160; // 1 m cells covering -80..80
 
 const rect = (x, z, ht, hr, ang) => ({ x, z, ht, hr, tx: -Math.sin(ang), tz: Math.cos(ang), rx: Math.cos(ang), rz: Math.sin(ang) });
@@ -14,6 +14,7 @@ export const DEPOT = { x: -45, z: 45, name: 'Maintenance Depot' };
 export const OBSTACLES = [
   rect(-30, -30, 4.5, 1.2, 0),            // ferris wheel base/legs
   circle(30, -20, 6.5),                   // carousel
+  ...RIDE_BARRIERS.map(b => rect(b.x, b.z, b.length / 2, b.width / 2, 0)),
   rect(HOSPITAL.x, HOSPITAL.z, 5.5, 6.5, 0),
   rect(DEPOT.x, DEPOT.z, 4, 5, 0),
   ...Array.from({ length: 6 }, (_, i) => { const a = i / 6 * Math.PI * 2; return rect(Math.cos(a) * 18, Math.sin(a) * 18, 2, 1.5, a); }), // booths

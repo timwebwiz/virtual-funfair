@@ -22,11 +22,16 @@
  #hud{position:fixed;top:8px;left:8px;font-size:14px;text-shadow:0 0 4px #000}
  #chat{position:fixed;bottom:8px;left:8px;display:none}
  #joy{position:fixed;bottom:20px;right:20px;width:120px;height:120px;border-radius:50%;background:#fff3;display:none;touch-action:none}
- #park{position:fixed;top:34px;left:50%;transform:translateX(-50%);font-size:13px;background:#000a;padding:4px 10px;border-radius:8px;pointer-events:none}
+ #park{position:fixed;top:34px;left:50%;transform:translateX(-50%);font-size:13px;background:#000a;padding:4px 10px;border-radius:8px;pointer-events:none;max-width:calc(100vw - 16px);text-align:center;white-space:normal}
  #radio{position:fixed;top:8px;right:8px;width:300px;font:12px monospace;color:#7CFC00;background:#000a;padding:6px;border-radius:8px;pointer-events:none}
  #radio div{margin:2px 0}
  #acts{position:fixed;bottom:20px;left:12px;display:none;gap:8px;flex-wrap:wrap;max-width:190px}
  #acts button{width:56px;height:56px;border-radius:50%;font-size:22px;padding:0;opacity:.85;touch-action:manipulation}
+ #rideSafetyControls{position:fixed;left:8px;top:204px;z-index:4;display:none;background:#000d;padding:8px;border-radius:10px;max-width:250px;font-size:12px}
+ #rideSafetyControls button{display:block;width:100%;margin:5px 0;padding:8px;font-size:13px}
+ #rideEmergency{background:#c62828;color:#fff}
+ #rideAssist{background:#176b59;color:#fff}
+ #rideSafetyTitle{display:block;margin:2px 0 6px}
  #nub{position:absolute;width:50px;height:50px;border-radius:50%;background:#fff8;left:35px;top:35px}
  #activities{position:fixed;right:8px;top:110px;z-index:4}
  #activityPanel,#challenge{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:#1b1f3a;padding:16px;border-radius:12px;max-width:90vw;max-height:85vh;overflow:auto;text-align:center}
@@ -62,6 +67,12 @@
 <input id="chat" placeholder="Say something + Enter" maxlength="120">
 <div id="park">🧹 Cleanliness <b id="cl">100</b>% · <span id="rd">Rides: all running</span></div>
 <button id="activities" style="display:none">Activities</button>
+<div id="rideSafetyControls" aria-live="polite">
+ <strong id="rideSafetyTitle"></strong>
+ <button id="rideEmergency">Emergency stop / summon response</button>
+ <button id="rideAssist">Request boarding assistance</button>
+ <small>Use for an in-game safety concern. This does not contact real emergency services.</small>
+</div>
 <button id="armbandButton" aria-haspopup="dialog">⌚ Armband</button>
 <div id="armband" role="dialog" aria-modal="true" aria-labelledby="armbandTitle">
  <button id="armbandClose" style="float:right">Close</button>
@@ -134,7 +145,7 @@
  </div>
 </div>
 <div id="activityPanel" role="dialog" aria-label="Activities">
- <strong>Activities</strong><p>Rest anywhere. Visit the marked facilities and ride entrances for other activities.</p>
+ <strong>Activities</strong><p>Rest anywhere. Visit marked facilities and ride entrances. Follow ride signs and operator instructions: wait for boarding, remain seated during checks and cycles, and exit only when staff signal. Boarding gates are wide and step-free; request operator assistance at the ride call box. This game does not collect age or use stylized avatar height as a real measurement.</p>
  <div><button data-activity="sit">Sit</button><button data-activity="lie">Lie down</button><button data-activity="sleep">Sleep</button><button data-activity="kneel">Kneel</button><button data-activity="crawl">Crawl</button><button data-activity="climb">Climb frame</button><button data-activity="stop">Stand / cancel / leave ride</button></div>
  <div><button data-activity="eat">Eat</button><button data-activity="drink">Drink</button><button data-activity="restroom">Restroom</button></div>
  <div><button data-activity="game">Target game</button><button data-activity="sport">Ball game</button></div>

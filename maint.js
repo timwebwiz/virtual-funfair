@@ -9,17 +9,210 @@ const MAX_LITTER = 60;
 const PRIORITY = { rideMajor: 4, rideMinor: 3, call: 3, spill: 3, litter: 1 };
 
 export const RIDE_DEFS = {
-  wheel: { name: 'ferris wheel', x: -30, z: -22 },
-  carousel: { name: 'carousel', x: 30, z: -12 }
+  wheel: { name: 'ferris wheel', x: -30, z: -22, cycleSeconds: 42, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
+  carousel: { name: 'carousel', x: 30, z: -12, cycleSeconds: 14, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 }
 };
 
 export const maintMethods = {
   initMaintenance() {
     this.litter = []; this.nextLitter = 1;
-    this.rides = Object.fromEntries(Object.entries(RIDE_DEFS).map(([k, d]) => [k, { key: k, ...d, state: 'ok', major: false, wear: 0 }]));
+    this.rides = Object.fromEntries(Object.entries(RIDE_DEFS).map(([k, d]) => [k, {
+      key: k, ...d, state: 'ok', major: false, wear: 0, phase: 'loading', cycle: 0, timer: 0, checks: [], checkIndex: 0, stopId: 0
+    }]));
     this.cleanT = 0; this.maintStatusT = 45;
+    for (const key of Object.keys(this.rides)) {
+      this.spawnRideOperator(key, 0);
+      this.spawnRideOperator(key, 1);
+    }
     this.spawn('maintenance', 'technician'); this.spawn('maintenance', 'technician');
     this.spawn('maintenance', 'cleaner'); this.spawn('maintenance', 'cleaner');
+  },
+
+  spawnRideOperator(rideKey, index) {
+    const n = this.spawn('operator', 'ride');
+    const ride = this.rides[rideKey];
+    n.rideKey = rideKey; n.operatorIndex = index;
+    n.x = ride.x + (index === 0 ? -2.5 : 2.5); n.z = ride.z + 1.5;
+    n.tx = n.x; n.tz = n.z; n.state = 'attend'; n.wait = 0;
+    return n;
+  },
+
+  rideOperator(n) {
+    const ride = this.rides[n.rideKey];
+    const checking = ride.phase === 'checking' && ride.checks[ride.checkIndex]?.operatorId === n.id;
+    n.state = checking ? 'work' : 'attend';
+    const stage = `${ride.phase}:${ride.checkIndex}:${ride.cycle}:${ride.stopId}`;
+    if (n.operatorStage === stage) return;
+    n.operatorStage = stage;
+    const messages = {
+      loading: 'Boarding is open. Please take a seat and follow the attendant.',
+      checking: checking ? 'Checking every occupied restraint before dispatch.' : 'Stand by while the other operator completes the restraint check.',
+      running: 'Cycle dispatched. Stay seated until we signal it is safe to exit.',
+      unloading: 'Cycle complete. Please exit carefully; we are here to assist.',
+      inspection: 'Ride closed for a scheduled maintenance inspection.',
+      drill: 'Safety drill: rehearsing ride stop, guest evacuation and radio coordination.',
+      stopped: 'Ride stopped. Please stay clear while staff respond.'
+    };
+    if (messages[ride.phase]) this.speak(n, messages[ride.phase]);
+    if (ride.phase === 'stopped' && n.lastEmergencyReport !== ride.stopId) {
+      n.lastEmergencyReport = ride.stopId;
+      this.radio(n.name, `The ${ride.name} is secured. I am coordinating with park management, security and maintenance.`);
+    }
+  },
+
+  rideOperations(dt) {
+    for (const ride of Object.values(this.rides)) {
+      if (ride.state !== 'ok') { ride.phase = 'stopped'; continue; }
+      const riders = [...this.players.values()].filter(p => p.ride === ride.key);
+      if (ride.phase === 'loading') {
+        if (!riders.length) { ride.timer = 0; ride.checks = []; ride.checkIndex = 0; continue; }
+        ride.timer = Math.max(0, ride.timer - dt);
+        if (ride.timer === 0) {
+          ride.phase = 'checking'; ride.checks = []; ride.checkIndex = 0;
+          ride.timer = Math.min(5, Math.max(1, riders.length * 0.4));
+          this.radio('Ride Control', `Boarding closed for the ${ride.name}; two operators are checking every occupied restraint.`);
+        }
+      } else if (ride.phase === 'checking') {
+        if (!riders.length) {
+          ride.phase = 'loading'; ride.timer = 0; ride.checks = []; ride.checkIndex = 0;
+          continue;
+        }
+        const operators = this.npcs
+          .filter(n => n.role === 'operator' && n.rideKey === ride.key && !n.down)
+          .sort((a, b) => a.operatorIndex - b.operatorIndex);
+        if (operators.length < 2) {
+          if (!ride.staffHoldReported) {
+            ride.staffHoldReported = true;
+            this.radio('Ride Control', `Dispatch held: the ${ride.name} needs two available, different operators to complete restraint checks.`);
+          }
+          continue;
+        }
+        ride.staffHoldReported = false;
+        ride.timer -= dt;
+        if (ride.timer > 0) continue;
+        const operator = operators[ride.checkIndex];
+        const seats = riders.map(p => p.rideSeat).sort((a, b) => a - b);
+        if (ride.checkIndex === 0) riders.forEach(p => { p.restraintLocked = true; });
+        riders.filter(p => p.restraintLocked).forEach(p => {
+          p.restraintChecks = [...new Set([...(p.restraintChecks || []), operator.id])];
+        });
+        ride.checks.push({ operatorId: operator.id, operatorName: operator.name, cycle: ride.cycle + 1, seats });
+        this.radio(operator.name, `Restraint check ${ride.checks.length}/2 complete on the ${ride.name}; all ${riders.length} occupied seat(s) checked.`);
+        if (ride.checks.length < 2) {
+          ride.checkIndex = 1;
+          ride.timer = Math.min(5, Math.max(1, riders.length * 0.4));
+        } else if (ride.checks[0].operatorId !== ride.checks[1].operatorId
+          && ride.checks.every(check => check.seats.length === seats.length && check.seats.every((seat, index) => seat === seats[index]))
+          && riders.every(p => p.restraintLocked && ride.checks.every(check => p.restraintChecks.includes(check.operatorId)))) {
+          ride.phase = 'running'; ride.cycle++; ride.timer = ride.cycleSeconds;
+          this.radio('Ride Control', `Both independent restraint checks are complete. The ${ride.name} is dispatched for cycle ${ride.cycle}.`);
+        } else {
+          this.radio('Ride Control', `Dispatch held on the ${ride.name}: an occupied restraint or independent check needs verification. Repeating both checks.`);
+          ride.checks = []; ride.checkIndex = 0;
+          ride.timer = Math.min(5, Math.max(1, riders.length * 0.4));
+        }
+      } else if (ride.phase === 'running') {
+        ride.timer = Math.max(0, ride.timer - dt);
+        if (ride.timer === 0) {
+          ride.phase = 'unloading'; ride.timer = 3;
+          this.radio('Ride Control', `The ${ride.name} cycle is complete. Operators are assisting guests to disembark.`);
+        }
+      } else if (ride.phase === 'unloading') {
+        ride.timer = Math.max(0, ride.timer - dt);
+        if (ride.timer === 0) {
+          ride.checks = []; ride.checkIndex = 0;
+          ride.pendingDrill = ride.cycle % ride.drillEvery === 0;
+          if (ride.cycle % ride.inspectionEvery === 0) {
+            ride.phase = 'inspection'; ride.inspectionTechId = null; ride.inspectionStarted = false; ride.timer = 0;
+            this.radio('Park Management', `Scheduled inspection due on the ${ride.name}; boarding remains closed until maintenance signs off.`);
+          } else if (ride.pendingDrill) this.startRideDrill(ride);
+          else ride.phase = 'loading';
+        }
+      } else if (ride.phase === 'inspection') {
+        let inspector = this.npcs.find(n => n.id === ride.inspectionTechId);
+        if (!inspector || inspector.down) {
+          if (inspector) { delete inspector.rideInspectionKey; inspector.state = 'idle'; }
+          inspector = this.npcs.find(n => n.role === 'maintenance' && n.duty === 'technician' && !n.down && !n.task && !n.rideInspectionKey && ['idle', 'walk'].includes(n.state));
+          if (!inspector) {
+            if (!ride.inspectionHoldReported) {
+              ride.inspectionHoldReported = true;
+              this.radio('Ride Control', `The ${ride.name} remains closed until a maintenance technician is available for its scheduled inspection.`);
+            }
+            continue;
+          }
+          ride.inspectionTechId = inspector.id; inspector.rideInspectionKey = ride.key; ride.inspectionStarted = false;
+          const target = { x: ride.x + 4, z: ride.z + 2 };
+          this.goTo(inspector, target.x, target.z);
+        }
+        ride.inspectionHoldReported = false;
+        const target = { x: ride.x + 4, z: ride.z + 2 };
+        if (!this.reached(inspector, target, 1.3)) { this.goTo(inspector, target.x, target.z); continue; }
+        if (!ride.inspectionStarted) {
+          ride.inspectionStarted = true; ride.timer = ride.inspectionSeconds;
+          this.radio(inspector.name, `Starting the scheduled mechanical and safety inspection of the ${ride.name}.`);
+        }
+        ride.timer = Math.max(0, ride.timer - dt);
+        if (ride.timer === 0) {
+          delete inspector.rideInspectionKey; inspector.state = 'idle'; inspector.wait = 1;
+          ride.inspectionTechId = null; ride.inspectionStarted = false;
+          this.radio(inspector.name, `Scheduled inspection complete; the ${ride.name} passed and is ready for its next operating checks.`);
+          this.radio('Park Management', `Maintenance signed off the ${ride.name}; boarding may resume.`);
+          if (ride.pendingDrill) this.startRideDrill(ride);
+          else ride.phase = 'loading';
+        }
+      } else if (ride.phase === 'drill') {
+        ride.timer = Math.max(0, ride.timer - dt);
+        if (ride.timer === 0) {
+          ride.phase = 'loading'; ride.pendingDrill = false;
+          this.radio('Park Management', `The ${ride.name} safety drill is complete; staff confirmed the stop, evacuation and communication steps.`);
+        }
+      }
+    }
+  },
+
+  startRideDrill(ride) {
+    ride.phase = 'drill'; ride.timer = ride.drillSeconds; ride.drillCount = (ride.drillCount || 0) + 1;
+    this.radio('Park Management', `Scheduled safety drill on the ${ride.name}: operators rehearse emergency stop, guest assistance and responder coordination.`);
+    this.radio('Ride Control', `Drill ${ride.drillCount} started on the ${ride.name}; confirm stop, evacuation and radio procedures.`);
+    this.radio('Dispatch', `Safety drill at the ${ride.name}; this is a simulation, no guest emergency reported.`);
+    this.addIncident({ kind: 'hazard', drill: true, x: ride.x, z: ride.z, ride, t: Infinity, hold: () => ride.phase === 'drill' });
+  },
+
+  rideInspector(n) {
+    const ride = this.rides[n.rideInspectionKey];
+    if (!ride || ride.phase !== 'inspection' || ride.inspectionTechId !== n.id) {
+      delete n.rideInspectionKey;
+      if (n.state === 'respond' || n.state === 'work') n.state = 'idle';
+      return;
+    }
+    const target = { x: ride.x + 4, z: ride.z + 2 };
+    if (this.reached(n, target, 1.3)) { n.state = 'work'; this.face(n, ride); }
+    else { n.state = 'respond'; this.goTo(n, target.x, target.z); }
+  },
+
+  emergencyRideStop(rideKey, guest) {
+    const ride = this.rides[rideKey];
+    if (!ride || ride.state !== 'ok') return;
+    ride.state = 'fault'; ride.major = false; ride.phase = 'stopped'; ride.timer = 0; ride.checks = []; ride.stopId++;
+    this.radio('Ride Control', `Emergency stop on the ${ride.name}: operators are securing the ride and assisting guests; medical and maintenance teams notified.`);
+    this.radio('Park Management', `${guest.name} triggered an emergency stop on the ${ride.name}; operators are assisting guests and responders are being coordinated.`);
+    this.radio(guest.name, `Emergency stop confirmed on the ${ride.name}. Stay clear while staff respond.`);
+    this.addIncident({ kind: 'hazard', major: false, x: ride.x, z: ride.z, ref: null, hold: () => ride.state === 'fault', t: Infinity, ride });
+  },
+
+  requestRideAssistance(rideKey, guest) {
+    const ride = this.rides[rideKey];
+    if (!ride) return false;
+    const operator = this.npcs
+      .filter(n => n.role === 'operator' && n.rideKey === rideKey && !n.down)
+      .sort((a, b) => Math.hypot(a.x - guest.x, a.z - guest.z) - Math.hypot(b.x - guest.x, b.z - guest.z))[0];
+    this.radio(guest.name, `Requesting boarding or accessibility assistance at the ${ride.name}.`);
+    this.radio('Ride Control', `${guest.name} requested assistance at the ${ride.name}; an operator will help at the accessible boarding gate.`);
+    if (operator) {
+      operator.cool = 0;
+      this.speak(operator, 'I can help with boarding or disembarking. Please wait at the wide, step-free gate.');
+    }
+    return true;
   },
 
   dropLitter(x, z, type = 0) {
@@ -68,8 +261,10 @@ export const maintMethods = {
       if (r.state !== 'ok') continue;
       const crowd = this.npcs.filter(n => n.role === 'visitor' && dist(n, r) < 14).length;
       if (Math.random() < dt * (0.002 + crowd * 0.0008)) {
-        r.state = 'fault'; r.major = Math.random() < 0.3; r.fixT = 0;
+        r.state = 'fault'; r.major = Math.random() < 0.3; r.fixT = 0; r.stopId++;
+        r.phase = 'stopped'; r.timer = 0;
         this.radio('Ride Control', `${r.major ? 'MAJOR FAULT' : 'Fault'} on the ${r.name}${r.major ? ', smoke detected. Evacuate the area!' : '. Ride stopped.'}`);
+        this.radio('Park Management', `Ride fault reported on the ${r.name}; dispatch held while operators secure the area.`);
         this.addIncident({ kind: 'hazard', major: r.major, x: r.x, z: r.z, ref: null, hold: () => r.state === 'fault', t: Infinity, ride: r });
       }
     }
@@ -88,7 +283,7 @@ export const maintMethods = {
     if (this.maintStatusT <= 0) {
       this.maintStatusT = 60;
       const m = this.npcs.find(n => n.duty === 'technician');
-      if (m) this.radio(m.name, `Maintenance status: cleanliness ${this.cleanliness()}%, ${this.litter.length} item(s) outstanding, rides ${Object.values(this.rides).map(r => r.name + ' ' + (r.state === 'ok' ? 'OK' : 'FAULT')).join(', ')}.`);
+      if (m) this.radio(m.name, `Maintenance status: cleanliness ${this.cleanliness()}%, ${this.litter.length} item(s) outstanding, rides ${Object.values(this.rides).map(r => r.name + ' ' + (r.state === 'ok' ? r.phase : 'FAULT')).join(', ')}.`);
     }
   },
 
@@ -188,7 +383,12 @@ export const maintMethods = {
       this.speak(n, near.length ? 'All sorted, enjoy!' : 'Nothing wrong here. Let us know if anything comes up!');
       this.radio(n.name, `Assisted ${e.name}${near.length ? `, cleared ${near.length} item(s)` : ''}.`);
     } else if (t.type === 'ride') {
-      e.state = 'ok'; e.major = false;
+      e.state = 'ok'; e.major = false; e.phase = 'loading'; e.timer = 0; e.checks = []; e.checkIndex = 0;
+      if (e.inspectionTechId) {
+        const inspector = this.npcs.find(npc => npc.id === e.inspectionTechId);
+        if (inspector) { delete inspector.rideInspectionKey; inspector.state = 'idle'; }
+      }
+      e.inspectionTechId = null; e.inspectionStarted = false; e.pendingDrill = false;
       this.speak(n, 'Fixed and tested.');
       this.radio(n.name, `The ${e.name} is repaired and back in service.`);
       this.radio('Ride Control', `${e.name[0].toUpperCase() + e.name.slice(1)} reopened to guests.`);
@@ -200,6 +400,13 @@ export const maintMethods = {
     return {
       l: this.litter.map(i => [i.id, +i.x.toFixed(1), +i.z.toFixed(1), i.type, i.hue]),
       r: [this.rides.wheel.state === 'ok' ? 0 : this.rides.wheel.major ? 2 : 1, this.rides.carousel.state === 'ok' ? 0 : this.rides.carousel.major ? 2 : 1],
+      ops: Object.fromEntries(Object.entries(this.rides).map(([key, ride]) => {
+        const riders = [...this.players.values()].filter(p => p.ride === key);
+        return [key, {
+          phase: ride.phase, cycle: ride.cycle, timer: Math.ceil(ride.timer), checks: ride.checks.map(c => c.operatorName),
+          seats: riders.map(p => p.rideSeat), lockedSeats: riders.filter(p => p.restraintLocked).map(p => p.rideSeat)
+        }];
+      })),
       cl: this.clean ?? 100
     };
   }

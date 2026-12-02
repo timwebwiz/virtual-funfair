@@ -7,7 +7,7 @@ import { World } from './npc.js';
 import { OBSTACLES, blockedPoint } from './nav.js';
 import { PAD } from './stockroom.js';
 import { LANGS } from './culture.js';
-import { ACTIVITIES, RIDES, LADDER, inPool, nearLadder, nearbyFacility } from './public/activities.js';
+import { ACTIVITIES, RIDES, LADDER, inPool, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance } from './public/activities.js';
 import { createAccounts } from './accounts.js';
 import { PARK_AREAS } from './public/park-passes.js';
 
@@ -74,9 +74,13 @@ const num = v => (Number.isFinite(v) ? Math.max(-200, Math.min(200, v)) : 0);
 const endRide = p => {
   const entrance = RIDES[p.ride];
   if (!entrance) return;
-  p.x = entrance.x; p.z = entrance.z; p.ride = null; delete p.rideSeat;
+  p.x = entrance.x; p.z = entrance.z; p.ride = null; delete p.rideSeat; delete p.restraintLocked; delete p.restraintChecks;
   send(p.ws, { t: 'ride', ride: null, x: p.x, z: p.z });
   broadcast({ t: 'move', id: p.id, x: p.x, y: 0, z: p.z, ry: p.ry, s: cleanState({}) }, p.ws);
+};
+const canUseRideSupport = (p, key) => {
+  const entrance = RIDES[key];
+  return !!entrance && (p.ride === key || Math.hypot(p.x - entrance.x, p.z - entrance.z) <= 6);
 };
 
 wss.on('connection', (ws, req) => {
@@ -115,7 +119,8 @@ wss.on('connection', (ws, req) => {
       }
       const onRide = p.ride === 'wheel' ? Math.abs(nx + 30) <= 11 && Math.abs(nz + 30) <= 2 :
         p.ride === 'carousel' ? Math.hypot(nx - 30, nz + 20) <= 6.5 : false;
-      if (canMove && (onRide || (!p.ride && !blockedPoint(nx, nz, 0.3)))) {
+      const rideAccess = !inRidePerimeter({ x: nx, z: nz }) || nearRideEntrance({ x: nx, z: nz });
+      if (canMove && (onRide || (!p.ride && !blockedPoint(nx, nz, 0.3) && rideAccess))) {
         p.x = nx; p.z = nz;
         if (destinationArea) p.area = destinationArea.id;
       }
@@ -143,20 +148,43 @@ wss.on('connection', (ws, req) => {
       p.area = area.id; p.x = area.x; p.z = area.z;
       send(ws, { t: 'area', id, area: area.id, label: area.label, x: p.x, z: p.z });
       broadcast({ t: 'move', id, x: p.x, y: 0, z: p.z, ry: p.ry, s: cleanState({}) }, ws);
+    } else if (m.t === 'ride-emergency' && players.has(id)) {
+      const p = players.get(id), key = typeof m.ride === 'string' && Object.hasOwn(RIDES, m.ride) ? m.ride : null;
+      if (!key || !canUseRideSupport(p, key)) send(ws, { t: 'note', text: 'Use the emergency call box at the ride entrance or while seated on that ride.' });
+      else if (p.down) send(ws, { t: 'note', text: 'Staff have already been alerted to assist you.' });
+      else if (world.rides[key].state !== 'ok') send(ws, { t: 'note', text: `The ${world.rides[key].name} is already stopped; responders are on scene.` });
+      else {
+        world.emergencyRideStop(key, p);
+        send(ws, { t: 'note', text: `Emergency stop confirmed for the ${world.rides[key].name}. Park responders are on the way (game simulation only).` });
+      }
+    } else if (m.t === 'ride-assist' && players.has(id)) {
+      const p = players.get(id), key = typeof m.ride === 'string' && Object.hasOwn(RIDES, m.ride) ? m.ride : null;
+      if (!key || !canUseRideSupport(p, key)) send(ws, { t: 'note', text: 'Use the assistance call box at the ride entrance or while seated on that ride.' });
+      else {
+        world.requestRideAssistance(key, p);
+        send(ws, { t: 'note', text: `An operator has been notified that you need assistance at the ${world.rides[key].name}.` });
+      }
     } else if (m.t === 'ride' && players.has(id)) {
       const p = players.get(id), ride = typeof m.ride === 'string' && Object.hasOwn(RIDES, m.ride) ? RIDES[m.ride] : null;
-      if (m.ride === null && p.ride) endRide(p);
-      else if (ride && !p.ride && !p.down && world.rides[m.ride].state === 'ok' && Math.hypot(p.x - ride.x, p.z - ride.z) <= 3 && !crates.list.some(c => c.by === p.id)) {
+      if (m.ride === null && p.ride) {
+        if (world.rides[p.ride].phase === 'loading') endRide(p);
+        else send(ws, { t: 'note', text: 'Please remain seated while the operators check restraints and run the cycle. Staff will assist you off at unloading.' });
+      } else if (ride && !p.ride && !p.down && world.rides[m.ride].state === 'ok' && world.rides[m.ride].phase === 'loading' && Math.hypot(p.x - ride.x, p.z - ride.z) <= 3 && !crates.list.some(c => c.by === p.id)) {
         const capacity = m.ride === 'wheel' ? 12 : 8;
         const used = new Set([...players.values()].filter(other => other.ride === m.ride).map(other => other.rideSeat));
         const seat = Array.from({ length: capacity }, (_, i) => i).find(i => !used.has(i));
         if (seat === undefined) send(ws, { t: 'note', text: 'All seats on this ride are occupied.' });
         else {
-          p.ride = m.ride; p.rideSeat = seat;
+          const rideState = world.rides[m.ride];
+          if (![...players.values()].some(other => other.ride === m.ride)) rideState.timer = 8;
+          p.ride = m.ride; p.rideSeat = seat; p.restraintLocked = false; p.restraintChecks = [];
           if (p.userId) accounts.recordDailyAttraction(p.userId, m.ride);
           send(ws, { t: 'ride', ride: p.ride, seat });
         }
-      } else send(ws, { t: 'note', text: 'Ride unavailable: approach an open entrance without carrying a crate.' });
+      } else {
+        const status = ride && world.rides[m.ride].phase !== 'loading' ? ' The ride is not boarding; wait for its next loading period.' : '';
+        send(ws, { t: 'note', text: `Ride unavailable: approach an open entrance without carrying a crate.${status}` });
+      }
     } else if (m.t === 'device' && players.has(id)) {
       if (DEVICES.includes(m.dev)) players.get(id).dev = m.dev;
     } else if (m.t === 'avatar' && players.has(id)) {
@@ -195,7 +223,13 @@ wss.on('connection', (ws, req) => {
 
 setInterval(() => {
   world.update(0.1);
-  for (const p of players.values()) if (p.ride && (p.down || world.rides[p.ride].state !== 'ok')) endRide(p);
+  for (const ride of Object.values(world.rides)) {
+    const riders = [...players.values()].filter(p => p.ride === ride.key);
+    if (!riders.length) continue;
+    const downed = riders.find(p => p.down);
+    if (downed && ride.state === 'ok') world.emergencyRideStop(ride.key, downed);
+    if (ride.state !== 'ok' || ride.phase === 'unloading' || ride.phase === 'stopped') riders.forEach(endRide);
+  }
   const ids = world.npcs.map(n => n.id).join();
   if (ids !== lastNpcIds) { lastNpcIds = ids; broadcast({ t: 'roster', npcs: world.roster(), stations: world.stationList() }); }
   broadcast(world.snapshot());

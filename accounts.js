@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Stripe from 'stripe';
 import { ArmbandState } from './public/armband.js';
+import { PARK_AREAS, PASS_DURATION_MS, PASS_PRICES } from './public/park-passes.js';
 
 const scrypt = promisify(scryptCallback);
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -65,7 +66,11 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     CREATE TABLE IF NOT EXISTS checkout_products (session_id TEXT PRIMARY KEY REFERENCES checkout_sessions(id), sku TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS payment_events (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS token_ledger (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), session_id TEXT NOT NULL UNIQUE, tokens INTEGER NOT NULL, created INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS ticket_ledger (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), session_id TEXT NOT NULL UNIQUE, tickets INTEGER NOT NULL, created INTEGER NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS ticket_ledger (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), session_id TEXT NOT NULL UNIQUE, tickets INTEGER NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS wallet_debits (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), currency TEXT NOT NULL CHECK(currency IN ('tokens','tickets')), amount INTEGER NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS pass_starter_grants (user_id INTEGER PRIMARY KEY REFERENCES users(id));
+    CREATE TABLE IF NOT EXISTS park_passes (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL CHECK(kind IN ('full','area')), area TEXT, activated_at INTEGER, expires_at INTEGER, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS user_park_area (user_id INTEGER PRIMARY KEY REFERENCES users(id), area TEXT NOT NULL);`);
   const q = sql => db.prepare(sql);
   const rates = new Map();
   function rateLimit(req) {
@@ -86,8 +91,60 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     q('INSERT INTO sessions VALUES (?, ?, ?)').run(hash(token), user.id, Date.now() + SESSION_MS);
     reply(res, 200, { email: user.email }, { 'Set-Cookie': cookie(token, Math.floor(SESSION_MS / 1000)) });
   }
-  const balance = id => q('SELECT COALESCE(SUM(tokens),0) AS total FROM token_ledger WHERE user_id=?').get(id).total;
-  const ticketBalance = id => q('SELECT COALESCE(SUM(tickets),0) AS total FROM ticket_ledger WHERE user_id=?').get(id).total;
+  const balance = id => q(`SELECT COALESCE((SELECT SUM(tokens) FROM token_ledger WHERE user_id=?),0)
+    - COALESCE((SELECT SUM(amount) FROM wallet_debits WHERE user_id=? AND currency='tokens'),0) AS total`).get(id, id).total;
+  const ticketBalance = id => q(`SELECT COALESCE((SELECT SUM(tickets) FROM ticket_ledger WHERE user_id=?),0)
+    - COALESCE((SELECT SUM(amount) FROM wallet_debits WHERE user_id=? AND currency='tickets'),0) AS total`).get(id, id).total;
+  const validArea = area => typeof area === 'string' && PARK_AREAS.some(item => item.id === area);
+  function ensureStarterPasses(userId) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const grant = q('INSERT OR IGNORE INTO pass_starter_grants (user_id) VALUES (?)').run(userId);
+      if (grant.changes) {
+        const now = Date.now();
+        q('INSERT INTO park_passes (user_id,kind,created) VALUES (?, ?, ?)').run(userId, 'full', now);
+        q('INSERT INTO park_passes (user_id,kind,created) VALUES (?, ?, ?)').run(userId, 'area', now);
+      }
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  function passSummary(userId) {
+    const now = Date.now();
+    const active = q('SELECT kind, area, expires_at AS expiresAt FROM park_passes WHERE user_id=? AND expires_at>? ORDER BY expires_at').all(userId, now);
+    const full = q("SELECT COUNT(*) AS count FROM park_passes WHERE user_id=? AND kind='full' AND activated_at IS NULL").get(userId).count;
+    const area = q("SELECT COUNT(*) AS count FROM park_passes WHERE user_id=? AND kind='area' AND activated_at IS NULL").get(userId).count;
+    let currentArea = q('SELECT area FROM user_park_area WHERE user_id=?').get(userId)?.area || null;
+    if (currentArea && !canEnterArea(userId, currentArea)) currentArea = null;
+    return { passes: { full, area, active }, currentArea };
+  }
+  function canEnterArea(userId, area) {
+    if (!validArea(area)) return false;
+    return !!q("SELECT id FROM park_passes WHERE user_id=? AND expires_at>? AND (kind='full' OR (kind='area' AND area=?)) LIMIT 1").get(userId, Date.now(), area);
+  }
+  function travelToArea(userId, area) {
+    if (!validArea(area)) return { status: 400, error: 'Unknown park area' };
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      let pass = q("SELECT id, kind FROM park_passes WHERE user_id=? AND expires_at>? AND (kind='full' OR (kind='area' AND area=?)) ORDER BY CASE kind WHEN 'area' THEN 0 ELSE 1 END LIMIT 1").get(userId, Date.now(), area);
+      if (!pass) {
+        pass = q("SELECT id, kind FROM park_passes WHERE user_id=? AND activated_at IS NULL AND (kind='full' OR (kind='area' AND (area IS NULL OR area=?))) ORDER BY CASE WHEN kind='area' AND area=? THEN 0 WHEN kind='area' THEN 1 ELSE 2 END LIMIT 1").get(userId, area, area);
+        if (!pass) {
+          db.exec('ROLLBACK');
+          return { status: 403, error: 'No valid pass for this park area.' };
+        }
+        const now = Date.now();
+        q('UPDATE park_passes SET area=?, activated_at=?, expires_at=? WHERE id=?').run(area, now, now + PASS_DURATION_MS, pass.id);
+        pass.expiresAt = now + PASS_DURATION_MS;
+      } else {
+        pass.expiresAt = q('SELECT expires_at AS expiresAt FROM park_passes WHERE id=?').get(pass.id).expiresAt;
+      }
+      q('INSERT INTO user_park_area (user_id,area) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET area=excluded.area').run(userId, area);
+      const summary = passSummary(userId);
+      db.exec('COMMIT');
+      const destination = PARK_AREAS.find(item => item.id === area);
+      return { status: 200, area, x: destination.x, z: destination.z, pass: { kind: pass.kind, expiresAt: pass.expiresAt }, ...summary };
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
   const stateFor = id => { const row = q('SELECT state, revision FROM armband_states WHERE user_id=?').get(id); return row ? { state: JSON.parse(row.state), revision: row.revision } : { state: null, revision: 0 }; };
   async function handle(req, res) {
     const route = new URL(req.url, 'http://localhost').pathname;
@@ -129,7 +186,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
         if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string' || password.length < 10 || Buffer.byteLength(password) > 1024) { reply(res, 400, { error: route === '/api/login' ? 'Invalid email or password' : 'Enter a valid email and a password of 10–1024 bytes' }); return true; }
         if (route === '/api/register') {
           const salt = randomBytes(16).toString('hex'), digest = (await scrypt(password, salt, 64)).toString('hex');
-          try { const result = q('INSERT INTO users (email,salt,password_hash) VALUES (?,?,?)').run(email, salt, digest); newSession({ id: Number(result.lastInsertRowid), email }, res); }
+          try { const result = q('INSERT INTO users (email,salt,password_hash) VALUES (?,?,?)').run(email, salt, digest); ensureStarterPasses(Number(result.lastInsertRowid)); newSession({ id: Number(result.lastInsertRowid), email }, res); }
           catch (e) { if (e.code?.startsWith('ERR_SQLITE') && q('SELECT id FROM users WHERE email=?').get(email)) reply(res, 409, { error: 'Unable to register with that email' }); else throw e; }
         } else {
           const user = q('SELECT * FROM users WHERE email=?').get(email);
@@ -141,7 +198,45 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       }
       const user = auth(req);
       if (!user) { reply(res, 401, { error: 'Sign in required' }); return true; }
-      if (route === '/api/me' && req.method === 'GET') { reply(res, 200, { email: user.email, balance: balance(user.id), ticketBalance: ticketBalance(user.id), ...stateFor(user.id) }); return true; }
+      if (route === '/api/me' && req.method === 'GET') {
+        ensureStarterPasses(user.id);
+        reply(res, 200, { email: user.email, balance: balance(user.id), ticketBalance: ticketBalance(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
+      }
+      if (route === '/api/passes/purchase' && req.method === 'POST') {
+        let body;
+        try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (body.email !== user.email) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
+        ensureStarterPasses(user.id);
+        const { kind, currency } = body;
+        const area = body.area;
+        if (!['full', 'area'].includes(kind) || !['tickets', 'tokens'].includes(currency) || (kind === 'area' && !validArea(area))) {
+          reply(res, 400, { error: 'Choose a valid pass, park area, and payment currency.' }); return true;
+        }
+        const cost = PASS_PRICES[kind][currency];
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const currentBalance = currency === 'tickets' ? ticketBalance(user.id) : balance(user.id);
+          if (currentBalance < cost) {
+            db.exec('ROLLBACK');
+            reply(res, 400, { error: `Not enough ${currency}.` }); return true;
+          }
+          q('INSERT INTO wallet_debits (user_id,currency,amount,created) VALUES (?,?,?,?)').run(user.id, currency, cost, Date.now());
+          q('INSERT INTO park_passes (user_id,kind,area,created) VALUES (?,?,?,?)').run(user.id, kind, kind === 'area' ? area : null, Date.now());
+          db.exec('COMMIT');
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
+        reply(res, 200, { balance: balance(user.id), ticketBalance: ticketBalance(user.id), ...passSummary(user.id) }); return true;
+      }
+      if (route === '/api/passes/travel' && req.method === 'POST') {
+        let body;
+        try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (body.email !== user.email) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
+        ensureStarterPasses(user.id);
+        const result = travelToArea(user.id, body.area);
+        const { status, error, ...data } = result;
+        reply(res, status, error ? { error } : data); return true;
+      }
       if (route === '/api/logout' && req.method === 'POST') {
         const match = /(?:^|;\s*)vf_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '');
         q('DELETE FROM sessions WHERE token_hash=?').run(hash(match[1])); reply(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); return true;
@@ -176,5 +271,11 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       reply(res, 404, { error: 'Not found' }); return true;
     } catch { if (!res.headersSent) reply(res, 500, { error: 'Request failed' }); else res.end(); return true; }
   }
-  return { handle, close: () => db.close() };
+  return {
+    handle,
+    userIdFromRequest: req => auth(req)?.id || null,
+    hasAreaAccess: canEnterArea,
+    currentArea: userId => q('SELECT area FROM user_park_area WHERE user_id=?').get(userId)?.area || null,
+    close: () => db.close()
+  };
 }

@@ -349,7 +349,7 @@ function start(name) {
   };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.t === 'welcome') { myId = m.id; m.players.forEach(p => p.id !== myId && makePlayer(p)); obstacles = m.obstacles || []; collide(me.position); m.npcs.forEach(addNpc); (m.stations || []).forEach(buildStation); (m.crates || []).forEach(addCrate); if (m.pad) buildPad(m.pad); }
+    if (m.t === 'welcome') { myId = m.id; const self = m.players.find(p => p.id === myId); if (self) me.position.set(self.x, heightAt(self.x, self.z), self.z); m.players.forEach(p => p.id !== myId && makePlayer(p)); obstacles = m.obstacles || []; collide(me.position); m.npcs.forEach(addNpc); (m.stations || []).forEach(buildStation); (m.crates || []).forEach(addCrate); if (m.pad) buildPad(m.pad); }
     else if (m.t === 'roster') m.npcs.forEach(addNpc);
     else if (m.t === 'npcs') {
       parkSnapshot = true;
@@ -362,6 +362,8 @@ function start(name) {
     }
     else if (m.t === 'radio') { const r = $('radio'), d = document.createElement('div'); d.textContent = `${m.from}: ${m.text}`; r.appendChild(d); while (r.children.length > 7) r.removeChild(r.children[1]); }
     else if (m.t === 'tp') { if (m.id === myId) { me.position.set(m.x, 0, m.z); lockUntil = performance.now() + (m.lock || 0); $('hud').textContent = m.text; } }
+    else if (m.t === 'area' && m.id === myId) { me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = `Arrived in ${m.label || m.area}.`; }
+    else if (m.t === 'area-block') { me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = m.text; }
     else if (m.t === 'hurt') { const og = others.get(m.id); if (og) og.userData.hurt = m.v; if (m.id === myId) { meHurt = m.v; $('hud').textContent = m.v ? 'You are injured.' : 'A medic treated your injury.'; } }
     else if (m.t === 'down') { if (m.id === myId) { meDown = m.v; setDown(me, m.v); if (!m.v) { meHurt = false; $('hud').textContent = 'A medic helped you up.'; }; } else { const g = others.get(m.id); if (g) setDown(g, m.v); } }
     else if (m.t === 'join') makePlayer(m.player);
@@ -483,6 +485,11 @@ function start(name) {
     activity: selected => {
       $('armband').classList.remove('open'); $('armbandButton').focus();
       startActivity(selected);
+    },
+    travelArea: area => {
+      if (ws.readyState !== 1) return false;
+      ws.send(JSON.stringify({ t: 'area', area }));
+      return true;
     },
     chat: () => chat.focus(),
     onOpen: () => { Object.keys(keys).forEach(key => keys[key] = false); joy.x = joy.y = 0; }

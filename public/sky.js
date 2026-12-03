@@ -91,7 +91,7 @@ export function createSky(scene) {
   const sunLow = new THREE.Color('#ff8a3c'), sunHigh = new THREE.Color('#fff4c2');
 
   function update({ clockMin, weather, dt, t, reduceMotion = false, lite = 0, camera, light, date = Date.now() }) {
-    root.position.copy(camera.position);
+    camera.getWorldPosition(root.position);
     const night = nightAmount(clockMin), rain = weather === 'rain', phase = moonPhase(date);
     const sunDir = bodyDirection(clockMin), moonDir = bodyDirection(clockMin, phase);
     sun.position.copy(sunDir).multiplyScalar(250);

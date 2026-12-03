@@ -123,24 +123,32 @@ export function createNature(scene, models = null, details = null) {
   const animals = [], bees = [], beetles = [], habitats = HABITATS.map((h, hi) => {
     const flowers = FLOWER_OFFSETS.map(o => ({ x: h.x + o.x, z: h.z + o.z }));
     flowers.forEach(f => makeFlower(f.x, f.z));
-    const { bee, wings } = makeBee(); bees.push(bee);
+    const habitatBees = [makeBee(), makeBee()];
+    habitatBees.forEach(({ bee }) => bees.push(bee));
     const bx = h.x + BURROW_OFFSET.x, bz = h.z + BURROW_OFFSET.z;
     const burrow = new THREE.Group(); burrow.position.set(bx, heightAt(bx, bz), bz); group.add(burrow);
     part(burrow, new THREE.CylinderGeometry(0.35, 0.42, 0.08, 16), material('#69503b'), 0, 0.04, 0);
     part(burrow, new THREE.CircleGeometry(0.17, 16), dark, 0, 0.09, 0).rotation.x = -Math.PI / 2;
-    const beetle = new THREE.Group(); group.add(beetle); beetles.push(beetle);
-    part(beetle, sphere, material('#584731'), 0, 0, 0, 0.15, 0.1, 0.2);
-    const mine = ['rabbit', 'squirrel', 'bird'].map(kind => {
-      const i = animals.length % 3, a = animal(kind, models?.[i]); a.habitat = hi; a.slot = i; group.add(a.root); animals.push(a); return a;
+    const habitatBeetles = [0, 1].map(() => {
+      const beetle = new THREE.Group(); group.add(beetle); beetles.push(beetle);
+      part(beetle, sphere, material('#584731'), 0, 0, 0, 0.15, 0.1, 0.2);
+      return beetle;
     });
-    return { h, flowers, bee, wings, burrow: { x: bx, z: bz }, beetle, animals: mine };
+    const kinds = ['rabbit', 'squirrel', 'bird'];
+    const mine = ['rabbit', 'squirrel', 'bird', 'rabbit', 'squirrel', 'bird', 'bird'].map((kind, index) => {
+      const i = kinds.indexOf(kind), a = animal(kind, models?.[i]);
+      a.habitat = hi; a.slot = i;
+      a.phaseOffset = index < 3 ? 0 : kind === 'bird' ? (index - 4) * Math.PI * 2 / 3 : Math.PI;
+      group.add(a.root); animals.push(a); return a;
+    });
+    return { flowers, bees: habitatBees, burrow: { x: bx, z: bz }, beetles: habitatBeetles };
   });
 
   function update(t, player, reduceMotion = false) {
     animateWaterParts(ripples, details?.water, t, reduceMotion);
     animals.forEach(a => {
       const h = HABITATS[a.habitat], i = a.slot;
-      const phase = t * (i === 2 ? 0.45 : 0.18) + i * 2.4 + a.habitat * 1.7;
+      const phase = t * (i === 2 ? 0.45 : 0.18) + i * 2.4 + a.habitat * 1.7 + a.phaseOffset;
       const r = i === 2 ? 3.5 : 1.8 + i * 0.6;
       const x = h.x + 2 + Math.cos(phase) * r, z = h.z + Math.sin(phase) * r;
       const startled = Math.hypot(player.x - x, player.z - z) < 2;
@@ -150,18 +158,22 @@ export function createNature(scene, models = null, details = null) {
       a.wings.forEach((wing, j) => { wing.rotation.z = (j ? -1 : 1) * (reduceMotion ? 0.2 : 0.35 + Math.sin(t * 9) * 0.5); });
     });
     habitats.forEach(hab => {
-      const { flowers, bee, wings, beetle, burrow } = hab;
-      const cycle = ((t % 9) + 9) % 9, flowerIndex = Math.floor(cycle / 3);
-      const current = flowers[flowerIndex], next = flowers[(flowerIndex + 1) % flowers.length];
-      const travel = Math.max(0, (cycle % 3 - 1) / 2);
-      const bx = THREE.MathUtils.lerp(current.x, next.x, travel), bz = THREE.MathUtils.lerp(current.z, next.z, travel);
-      bee.position.set(bx, heightAt(bx, bz) + 0.76 + (reduceMotion ? 0 : Math.sin(t * 5) * 0.04), bz);
-      bee.rotation.y = Math.atan2(next.x - current.x, next.z - current.z);
-      wings.forEach((wing, i) => { wing.rotation.z = (i ? -1 : 1) * (reduceMotion ? 0.15 : Math.sin(t * 18) * 0.45); });
-      const beetlePhase = t % 8;
-      const distance = beetlePhase < 4 ? beetlePhase * 0.2 : (8 - beetlePhase) * 0.2;
-      beetle.position.set(burrow.x + distance, heightAt(burrow.x + distance, burrow.z) + Math.min(0.12, -0.12 + distance * 2.4), burrow.z);
-      beetle.rotation.y = beetlePhase < 4 ? Math.PI / 2 : -Math.PI / 2;
+      const { flowers, burrow } = hab;
+      hab.bees.forEach(({ bee, wings }, index) => {
+        const cycle = (((t + index * 4.5) % 9) + 9) % 9, flowerIndex = Math.floor(cycle / 3);
+        const current = flowers[flowerIndex], next = flowers[(flowerIndex + 1) % flowers.length];
+        const travel = Math.max(0, (cycle % 3 - 1) / 2);
+        const bx = THREE.MathUtils.lerp(current.x, next.x, travel), bz = THREE.MathUtils.lerp(current.z, next.z, travel);
+        bee.position.set(bx, heightAt(bx, bz) + 0.76 + (reduceMotion ? 0 : Math.sin(t * 5 + index) * 0.04), bz);
+        bee.rotation.y = Math.atan2(next.x - current.x, next.z - current.z);
+        wings.forEach((wing, i) => { wing.rotation.z = (i ? -1 : 1) * (reduceMotion ? 0.15 : Math.sin(t * 18 + index) * 0.45); });
+      });
+      hab.beetles.forEach((beetle, index) => {
+        const beetlePhase = (((t + index * 2) % 8) + 8) % 8;
+        const distance = beetlePhase < 4 ? beetlePhase * 0.2 : (8 - beetlePhase) * 0.2;
+        beetle.position.set(burrow.x + distance, heightAt(burrow.x + distance, burrow.z) + Math.min(0.12, -0.12 + distance * 2.4), burrow.z);
+        beetle.rotation.y = beetlePhase < 4 ? Math.PI / 2 : -Math.PI / 2;
+      });
     });
   }
   const nearest = (list, position) => list.reduce((best, o) => Math.hypot(o.x - position.x, o.z - position.z) < Math.hypot(best.x - position.x, best.z - position.z) ? o : best);

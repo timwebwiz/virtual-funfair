@@ -229,7 +229,7 @@ export const maintMethods = {
   maintAction(p, act) {
     if (act === 'litter') {
       if ((p.litterT || 0) > Date.now()) return;
-      p.litterT = Date.now() + 2000; this.dropLitter(p.x, p.z);
+      p.litterT = Date.now() + 2000; return this.dropLitter(p.x, p.z);
     } else if (act === 'maint' && !p.maintCall) {
       p.maintCall = true;
       this.radio('Dispatch', `Guest ${p.name} requests maintenance near ${this.place(p.x, p.z)}.`);

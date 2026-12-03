@@ -75,6 +75,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     CREATE TABLE IF NOT EXISTS user_park_area (user_id INTEGER PRIMARY KEY REFERENCES users(id), area TEXT NOT NULL);`);
   const q = sql => db.prepare(sql);
   const rates = new Map();
+  const parkTickets = new Map();
   function rateLimit(req) {
     const now = Date.now(), key = req.socket.remoteAddress || 'unknown';
     for (const [k, v] of rates) if (v.until < now) rates.delete(k);
@@ -252,6 +253,14 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       }
       const user = auth(req);
       if (!user) { reply(res, 401, { error: 'Sign in required' }); return true; }
+      if (route === '/api/park-ticket' && req.method === 'POST') {
+        const now = Date.now();
+        for (const [key, ticket] of parkTickets) if (ticket.expires <= now) parkTickets.delete(key);
+        const token = randomBytes(32).toString('hex');
+        const session = /(?:^|;\s*)vf_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')[1];
+        parkTickets.set(hash(token), { userId: user.id, session: hash(session), expires: now + 30000 });
+        reply(res, 200, { ticket: token }); return true;
+      }
       if (route === '/api/me' && req.method === 'GET') {
         ensureStarterWallet(user.id);
         ensureStarterPasses(user.id);
@@ -352,6 +361,22 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
   return {
     handle,
     userIdFromRequest: req => auth(req)?.id || null,
+    sessionFromRequest(req) {
+      if (!auth(req)) return null;
+      const match = /(?:^|;\s*)vf_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '');
+      return match ? hash(match[1]) : null;
+    },
+    sessionIsValid(session, userId) {
+      return !!session && !!q('SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires>?').get(session, userId, Date.now());
+    },
+    consumeParkTicket(token) {
+      if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return null;
+      const key = hash(token), ticket = parkTickets.get(key);
+      parkTickets.delete(key);
+      if (!ticket || ticket.expires <= Date.now()) return null;
+      if (!q('SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires>?').get(ticket.session, ticket.userId, Date.now())) return null;
+      return { userId: ticket.userId, session: ticket.session };
+    },
     recordDailyAttraction,
     recordDailyCreativeActivity,
     hasAreaAccess: canEnterArea,

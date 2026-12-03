@@ -4,6 +4,7 @@ import { findPath, isBlocked, STATIONS, HOSPITAL, HOSP_DOOR, AMB_BAY, DEPOT, fro
 import { maintMethods } from './maint.js';
 import { Crates, crateMethods, CRATE_R } from './stockroom.js';
 import { slopeAlong, onMud, steepness } from './public/terrain.js';
+import { dronePosition, surveillanceCovers } from './public/security-layout.js';
 const boothFront = i => { const a = i / 6 * Math.PI * 2; return [Math.cos(a) * 14, Math.sin(a) * 14]; };
 const SPOTS = {
   wheel: [-16, -22], carousel: [22, -18], booth0: boothFront(0), booth1: boothFront(1), booth2: boothFront(2),
@@ -67,6 +68,8 @@ export class World {
     this.spawn('security', 'supervisor'); this.spawn('security', 'guard'); this.spawn('security', 'guard'); this.spawn('security', 'guard');
     this.spawn('security', 'patrol'); this.spawn('security', 'patrol');
     this.spawn('security', 'response'); this.spawn('security', 'response');
+    this.spawn('security', 'plainclothes'); this.spawn('security', 'plainclothes');
+    this.droneElapsed = 0; this.drone = dronePosition(0); this.surveillanceTimer = 0;
     this.wasNight = false; this.statusT = 60; this.lastAlert = 0;
     this.stations = STATIONS.map(st => ({ ...st, supplies: 12 }));
     this.stations.forEach((_, i) => this.spawn('medic', 'station', i)); this.spawn('medic', 'roamer');
@@ -84,9 +87,9 @@ export class World {
   spawn(role, duty, station) {
     const [x, z] = role === 'maintenance' ? front(DEPOT, 9) : SPOTS.gate;
     const n = {
-      id: this.nextId++, role, name: duty === 'supervisor' ? 'Sgt. Alvarez' : duty === 'response' ? NAMES.response[this.npcs.filter(o => o.duty === 'response').length % NAMES.response.length] : role === 'medic' ? NAMES.medic[this.npcs.filter(o => o.role === 'medic').length % 4] : role === 'maintenance' ? NAMES.maintenance[(this.maintCount = (this.maintCount || 0) + 1) % 6] : pick(NAMES[role]),
+      id: this.nextId++, role, name: duty === 'plainclothes' ? pick(NAMES.visitor) : duty === 'supervisor' ? 'Sgt. Alvarez' : duty === 'response' ? NAMES.response[this.npcs.filter(o => o.duty === 'response').length % NAMES.response.length] : role === 'medic' ? NAMES.medic[this.npcs.filter(o => o.role === 'medic').length % 4] : role === 'maintenance' ? NAMES.maintenance[(this.maintCount = (this.maintCount || 0) + 1) % 6] : pick(NAMES[role]),
       spd: rnd(0.85, 1.15), station, kit: KIT, duty, post: duty === 'guard' ? POSTS[this.npcs.filter(o => o.duty === 'guard').length % POSTS.length] : null, senseT: 0,
-      look: randomLook(duty === 'supervisor' ? { ...LOOKS.security, vest: '#ff6b00' } : duty === 'response' ? { ...LOOKS.security, vest: '#ffb000' } : LOOKS[role] || {}, role === 'visitor'), x: x + rnd(-4, 4), z: z + rnd(-2, 2), ry: 0,
+      look: randomLook(duty === 'plainclothes' ? {} : duty === 'supervisor' ? { ...LOOKS.security, vest: '#ff6b00' } : duty === 'response' ? { ...LOOKS.security, vest: '#ffb000' } : LOOKS[role] || {}, role === 'visitor' || duty === 'plainclothes'), x: x + rnd(-4, 4), z: z + rnd(-2, 2), ry: 0,
       state: 'idle', tx: 0, tz: 0, wait: rnd(0, 3), target: null, down: false, say: '', sayT: 0, mood: role === 'visitor' ? 'happy' : 'neutral', cool: 0, pi: Math.floor(Math.random() * PATROL.length)
     };
     this.npcs.push(n); return n;
@@ -156,7 +159,7 @@ export class World {
 
   // ---- player actions ----
   playerAction(p, act) {
-    if (act === 'litter' || act === 'maint') { this.maintAction(p, act); return; }
+    if (act === 'litter' || act === 'maint') return this.maintAction(p, act);
     if (act === 'shout') {
       this.addIncident({ kind: 'disturbance', x: p.x, z: p.z, by: p.id });
       this.alert = Math.min(3, this.alert + 1);
@@ -190,6 +193,8 @@ export class World {
   update(dt) {
     this.crateTick(dt);
     this.reactToPlayers(dt);
+    this.droneElapsed += dt;
+    this.drone = dronePosition(this.droneElapsed);
     // time & weather
     this.clock = (this.clock + dt * 2) % 1440; // 1 real sec = 2 game min
     this.weatherT -= dt;
@@ -204,6 +209,11 @@ export class World {
       }
       return (i.t -= dt) > 0;
     });
+    this.surveillanceTimer -= dt;
+    if (this.surveillanceTimer <= 0) {
+      this.surveillanceTimer = 0.5;
+      this.surveillanceScan();
+    }
     this.dispatch();
     const night0 = this.clock < 6 * 60 || this.clock > 20 * 60;
     if (night0 !== this.wasNight) { this.wasNight = night0; this.radio('Park Management', night0 ? 'Night mode: reduced visibility, extra patrol on duty.' : 'Daylight operations resumed.'); }
@@ -221,7 +231,7 @@ export class World {
     if (visitors.length < want) this.spawn('visitor');
     else if (visitors.length > want + 2) { const i = this.npcs.indexOf(visitors[visitors.length - 1]); if (!visitors[visitors.length - 1].down) this.npcs.splice(i, 1); }
     const secWant = 8 + Math.floor(this.alert) + (this.clock < 360 || this.clock > 1200 ? 1 : 0);
-    const secs = this.npcs.filter(n => n.role === 'security');
+    const secs = this.npcs.filter(n => n.role === 'security' && n.duty !== 'plainclothes');
     if (secs.length < secWant) this.spawn('security', 'patrol');
     else if (secs.length > secWant) {
       const x = secs.reverse().find(u => u.duty === 'patrol' && !this.incidents.some(i => i.units.includes(u)));
@@ -442,6 +452,23 @@ export class World {
   }
 
   // situational awareness: officers scan nearby (range shrinks at night / in rain) and radio what they see
+  surveillanceScan() {
+    for (const d of this.downed()) {
+      if (!surveillanceCovers(d.e, this.drone) || this.incidents.some(i => i.ref && i.ref.e === d.e)) continue;
+      this.addIncident({ kind: 'medical', ref: d, x: d.e.x, z: d.e.z });
+      d.e.reported = true;
+      this.radio('Security monitoring', `Person down near ${this.place(d.e.x, d.e.z)}. Medic needed!`);
+    }
+    for (const p of this.players.values()) {
+      if (p.down || p.ride || !surveillanceCovers(p, this.drone) || (p.immune || 0) > Date.now()) continue;
+      const zone = inZone(p);
+      if (zone && !this.incidents.some(i => i.kind === 'violation' && i.by === p.id)) {
+        this.addIncident({ kind: 'violation', by: p.id, x: p.x, z: p.z, zone: zone.name, t: Infinity });
+        this.radio('Security monitoring', `Restricted-area violation near ${this.place(p.x, p.z)}.`);
+      }
+    }
+  }
+
   sense(n, dt) {
     n.senseT -= dt; if (n.senseT > 0) return; n.senseT = 0.5;
     const night = this.clock < 360 || this.clock > 1200;
@@ -587,7 +614,7 @@ export class World {
 
   snapshot() {
     return {
-      t: 'npcs', ...this.maintSnapshot(), angles: this.rideAngles, w: this.weather, c: Math.round(this.clock), a: Math.round(this.alert * 10) / 10,
+      t: 'npcs', ...this.maintSnapshot(), angles: this.rideAngles, securityDrone: { x: this.drone.x, z: this.drone.z }, w: this.weather, c: Math.round(this.clock), a: Math.round(this.alert * 10) / 10,
       n: this.npcs.map(n => ({
         id: n.id, x: +n.x.toFixed(2), z: +n.z.toFixed(2), r: +n.ry.toFixed(2), d: n.down ? 1 : 0,
         s: n.say, e: n.siren ? 1 : 0,
@@ -599,7 +626,7 @@ export class World {
       }))
     };
   }
-  roster() { return this.npcs.map(n => ({ id: n.id, role: n.role, duty: n.duty, name: n.name, look: n.look })); }
+  roster() { return this.npcs.map(n => ({ id: n.id, role: n.duty === 'plainclothes' ? 'visitor' : n.role, duty: n.duty === 'plainclothes' ? null : n.duty, name: n.name, look: n.look })); }
   stationList() { return STATIONS; }
 }
 Object.assign(World.prototype, maintMethods, empathyMethods, crateMethods);

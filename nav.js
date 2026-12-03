@@ -1,12 +1,14 @@
 // Grid navigation: static obstacles (rides, booths, stations, hospital) + A* with line-of-sight smoothing.
 import { RIDE_BARRIERS } from './public/activities.js';
 import { POND, TREES } from './public/nature-layout.js';
+import { MIDWAY_OBSTACLES } from './public/midway-layout.js';
+import { STATIONS } from './public/park-layout.js';
 const MIN = -80, N = 160; // 1 m cells covering -80..80
 
 const rect = (x, z, ht, hr, ang) => ({ x, z, ht, hr, tx: -Math.sin(ang), tz: Math.cos(ang), rx: Math.cos(ang), rz: Math.sin(ang) });
 const circle = (x, z, r) => ({ x, z, r });
 
-export const STATIONS = [{ x: -24, z: 14, name: 'First Aid Station A' }, { x: 24, z: 10, name: 'First Aid Station B' }, { x: 0, z: -24, name: 'First Aid Station C' }];
+export { STATIONS };
 export const HOSPITAL = { x: 45, z: 45, name: 'Park Hospital' };
 export const HOSP_DOOR = [44, 38];
 export const AMB_BAY = [30, 38];
@@ -21,7 +23,8 @@ export const OBSTACLES = [
   circle(POND.x, POND.z, POND.r + 0.25),
   ...TREES.map(tree => circle(tree.x, tree.z, 0.5)),
   ...Array.from({ length: 6 }, (_, i) => { const a = i / 6 * Math.PI * 2; return rect(Math.cos(a) * 18, Math.sin(a) * 18, 2, 1.5, a); }), // booths
-  ...STATIONS.map(s => rect(s.x, s.z, 2.5, 2, Math.atan2(s.z, s.x)))
+  ...STATIONS.map(s => rect(s.x, s.z, 2.5, 2, Math.atan2(s.z, s.x))),
+  ...MIDWAY_OBSTACLES.map(o => rect(o.x, o.z, o.halfDepth, o.halfWidth, 0))
 ];
 
 // point in front of a building (towards park centre) where staff can stand

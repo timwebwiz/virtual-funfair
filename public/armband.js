@@ -224,7 +224,7 @@ export function recommendation({ needs, interest, faults, favorite }) {
   return faults.every(Boolean) ? 'Both rides are closed; try a plaza game.' : `Try the open ${faults[0] ? RIDES.carousel.label : RIDES.wheel.label}.`;
 }
 
-export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea }) {
+export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea, onAccountChange }) {
   const $ = id => document.getElementById(id);
   let saved;
   try { saved = JSON.parse(localStorage.getItem('vf-armband') || '{}'); } catch { saved = {}; }
@@ -506,6 +506,7 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
   $('armbandEmergency').onclick = () => text('armbandSupportStatus', emergency());
   $('armbandChat').onclick = () => { panel.classList.remove('open'); chat(); };
   account = initAccount({
+    onAccountChange,
     snapshot: () => JSON.parse(JSON.stringify(state)),
     anonymousSave,
     enterArea: travelArea,

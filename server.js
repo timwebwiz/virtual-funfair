@@ -14,7 +14,7 @@ import { createNewsletterHandler, notificationConfig, openNotificationStore, smt
 import { openModeration } from './moderation.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.as': 'text/plain', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.as': 'text/plain', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.css': 'text/css', '.svg': 'image/svg+xml' };
 
 const accounts = createAccounts();
 const moderation = openModeration();

@@ -1,0 +1,14 @@
+{
+  "name": "Virtual Funfair Amusement Park",
+  "short_name": "Virtual Funfair",
+  "description": "Explore a multiplayer virtual funfair.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#171316",
+  "theme_color": "#171316",
+  "icons": [
+    { "src": "/app-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/app-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

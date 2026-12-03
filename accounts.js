@@ -177,6 +177,16 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
   const ticketBalance = id => q(`SELECT COALESCE((SELECT SUM(tickets) FROM ticket_ledger WHERE user_id=?),0)
     + COALESCE((SELECT SUM(amount) FROM wallet_credits WHERE user_id=? AND currency='tickets'),0)
     - COALESCE((SELECT SUM(amount) FROM wallet_debits WHERE user_id=? AND currency='tickets'),0) AS total`).get(id, id, id).total;
+  const debitTickets = (userId, amount) => {
+    if (!Number.isSafeInteger(amount) || amount < 1) throw new RangeError('Ticket debit must be a positive whole number.');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (ticketBalance(userId) < amount) { db.exec('ROLLBACK'); return null; }
+      q("INSERT INTO wallet_debits (user_id,currency,amount,created) VALUES (?,'tickets',?,?)").run(userId, amount, Date.now());
+      db.exec('COMMIT');
+      return ticketBalance(userId);
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  };
   const currentDay = () => new Date().toISOString().slice(0, 10);
   const attractionIds = new Set(['wheel', 'carousel', 'game', 'sport', 'climb']);
   function awardDailyTokens(userId, day, category) {
@@ -585,6 +595,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     },
     recordDailyAttraction,
     recordDailyCreativeActivity,
+    debitTickets,
     hasAreaAccess: canEnterArea,
     currentArea: userId => q('SELECT area FROM user_park_area WHERE user_id=?').get(userId)?.area || null,
     close: () => db.close()

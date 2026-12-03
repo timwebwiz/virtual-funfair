@@ -50,6 +50,7 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   assert.ok(joined.players.some(p => p.id === id));
   assert.ok(joined.players.every(p => !('ws' in p)));
   assert.ok(joined.players.every(p => !('userId' in p) && !('guestPasses' in p)));
+  assert.ok(joined.players.every(p => !('guestTickets' in p)));
   const observerArea = nextMessage(b, m => m.t === 'area' && m.area === 'midway');
   b.send(JSON.stringify({ t: 'area', area: 'midway' }));
   await observerArea;
@@ -120,13 +121,18 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   assert.deepEqual([fenceState.x, fenceState.z], [-16, -22]);
   const boarded = nextMessage(a, m => m.t === 'ride' && m.ride === 'wheel');
   a.send(JSON.stringify({ t: 'ride', ride: 'wheel' }));
-  assert.equal((await boarded).seat, 0);
+  const firstSeat = await boarded;
+  assert.equal(firstSeat.seat, 0);
+  assert.equal(firstSeat.ticketCost, 5);
+  assert.equal(firstSeat.ticketsRemaining, 95);
   const observerMoved = nextMessage(a, m => m.t === 'move' && m.x === -16 && m.z === -22);
   b.send(JSON.stringify({ t: 'move', x: -16, z: -22, ry: 0 }));
   await observerMoved;
   const secondSeat = nextMessage(b, m => m.t === 'ride' && m.ride === 'wheel');
   b.send(JSON.stringify({ t: 'ride', ride: 'wheel' }));
-  assert.equal((await secondSeat).seat, 1);
+  const secondBoarding = await secondSeat;
+  assert.equal(secondBoarding.seat, 1);
+  assert.equal(secondBoarding.ticketsRemaining, 95);
   const assistance = nextMessage(a, m => m.t === 'note');
   a.send(JSON.stringify({ t: 'ride-assist', ride: 'wheel' }));
   assert.match((await assistance).text, /operator has been notified/i);
@@ -150,4 +156,19 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   a.send(JSON.stringify({ t: 'ride-emergency', ride: 'wheel' }));
   assert.match((await stopped).text, /responders are on the way/i);
   assert.deepEqual(await ejected, { t: 'ride', ride: null, x: -16, z: -22 });
+
+  const carouselApproach = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === 22 && m.z === -16);
+  a.send(JSON.stringify({ t: 'move', x: 22, z: -16, ry: 0 }));
+  await carouselApproach;
+  for (let ticketsRemaining = 90; ticketsRemaining >= 0; ticketsRemaining -= 5) {
+    const boarding = nextMessage(a, m => m.t === 'ride' && m.ride === 'carousel');
+    a.send(JSON.stringify({ t: 'ride', ride: 'carousel' }));
+    assert.equal((await boarding).ticketsRemaining, ticketsRemaining);
+    const leftRide = nextMessage(a, m => m.t === 'ride' && m.ride === null);
+    a.send(JSON.stringify({ t: 'ride', ride: null }));
+    await leftRide;
+  }
+  const insufficientTickets = nextMessage(a, m => m.t === 'note');
+  a.send(JSON.stringify({ t: 'ride', ride: 'carousel' }));
+  assert.match((await insufficientTickets).text, /not enough virtual tickets/i);
 });

@@ -1,4 +1,4 @@
-function buildModels(runtime, script, kinds, validGroup, validColor) {
+function buildModels(runtime, script, kinds, validGroup, validColor, { maxGroup = 2, maxCoordinate = 10, maxScale = 3 } = {}) {
   return kinds.map(kind => {
     if (!runtime.ccall('build_model', 'number', ['string', 'number'], [script, kind])) {
       throw new Error(runtime.UTF8ToString(runtime._model_error()) || 'AngelScript model generation failed');
@@ -11,10 +11,10 @@ function buildModels(runtime, script, kinds, validGroup, validColor) {
     return Array.from({ length: count }, (_, i) => {
       const part = Array.from(values.subarray(i * 9, i * 9 + 9));
       const [group, color, x, y, z, sx, sy, sz, rotation] = part;
-      if (!part.every(Number.isFinite) || !Number.isInteger(group) || group < 0 || group > 2 ||
+      if (!part.every(Number.isFinite) || !Number.isInteger(group) || group < 0 || group > maxGroup ||
           !validGroup(kind, group) || !Number.isInteger(color) || !validColor(kind, color) ||
-          Math.max(Math.abs(x), Math.abs(y), Math.abs(z), Math.abs(rotation)) > 10 ||
-          Math.min(sx, sy, sz) <= 0 || Math.max(sx, sy, sz) > 3) {
+          Math.max(Math.abs(x), Math.abs(y), Math.abs(z), Math.abs(rotation)) > maxCoordinate ||
+          Math.min(sx, sy, sz) <= 0 || Math.max(sx, sy, sz) > maxScale) {
         throw new Error('AngelScript returned an invalid model part');
       }
       return part;
@@ -24,8 +24,15 @@ function buildModels(runtime, script, kinds, validGroup, validColor) {
 
 export const buildWildlifeModels = (runtime, script) => buildModels(runtime, script, [0, 1, 2], (kind, group) => kind === 2 || group === 0, (_, color) => color >= 0 && color <= 5);
 export const buildParkDetails = (runtime, script) => {
-  const [grass, tree, water, avatar, wheel, carousel, mascotBody, mascotWing, entrance] = buildModels(runtime, script, [0, 1, 2, 3, 4, 5, 6, 7, 8], (_, group) => group === 0, (kind, color) => color >= 0 && color <= [2, 3, 1, 1, 1, 1, 1, 1, 2][kind]);
-  return { grass, tree, water, avatar, wheel, carousel, mascot: { body: mascotBody, wing: mascotWing }, entrance };
+  const [grass, tree, water, avatar, wheel, carousel, mascotBody, mascotWing, entrance, foodTent] = buildModels(
+    runtime,
+    script,
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    (kind, group) => kind === 9 ? group <= 5 : group === 0,
+    (kind, color) => color >= 0 && color <= [2, 3, 1, 1, 1, 1, 1, 1, 2, 8][kind],
+    { maxGroup: 5, maxScale: 10 }
+  );
+  return { grass, tree, water, avatar, wheel, carousel, mascot: { body: mascotBody, wing: mascotWing }, entrance, foodTent };
 };
 
 export async function loadWildlifeModels() {

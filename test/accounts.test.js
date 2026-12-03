@@ -38,6 +38,12 @@ test('account sessions, sync authorization and verified idempotent purchases', a
   assert.equal(bobPasses.data.balance, 100);
   assert.equal(bobPasses.data.ticketBalance, 100);
   assert.deepEqual(bobPasses.data.passes, { full: 1, area: 1, active: [] });
+  const rider = await api('/api/register', { method: 'POST', body: { email: 'rider@example.com', password: 'long password' } });
+  const riderId = accounts.userIdFromRequest({ headers: { cookie: rider.cookie } });
+  assert.equal(accounts.debitTickets(riderId, 5), 95);
+  assert.equal(accounts.debitTickets(riderId, 96), null);
+  assert.equal((await api('/api/me', { cookie: rider.cookie })).data.ticketBalance, 95);
+  assert.throws(() => accounts.debitTickets(riderId, 0), /positive whole number/);
   assert.equal((await api('/api/passes/purchase', { method: 'POST', cookie: bob.cookie, body: { email: 'bob@example.com', kind: 'full', currency: 'tokens' } })).status, 400);
   assert.equal((await api('/api/passes/travel', { method: 'POST', cookie: bob.cookie, body: { email: 'bob@example.com', area: 'beachside' } })).data.pass.kind, 'area');
   assert.equal((await api('/api/passes/travel', { method: 'POST', cookie: bob.cookie, body: { email: 'bob@example.com', area: 'downtown' } })).data.pass.kind, 'full');

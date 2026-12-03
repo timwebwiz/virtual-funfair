@@ -28,8 +28,8 @@ export function createParkMascot(scene, details = null, season = 'Summer Celebra
   const cream = new THREE.MeshStandardMaterial({ color: PARK_BRAND.cream, roughness: 0.75 });
   const black = new THREE.MeshStandardMaterial({ color: PARK_BRAND.black, roughness: 0.5 });
   const gold = new THREE.MeshStandardMaterial({ color: PARK_BRAND.gold, metalness: 0.35, roughness: 0.45 });
-  const shirt = new THREE.MeshStandardMaterial({ color: '#f2c14e', roughness: 0.8 });
-  const shorts = new THREE.MeshStandardMaterial({ color: '#385a95', roughness: 0.85 });
+  const shirt = new THREE.MeshStandardMaterial({ color: PARK_BRAND.gold, roughness: 0.8 });
+  const shorts = new THREE.MeshStandardMaterial({ color: PARK_BRAND.maroon, roughness: 0.85 });
 
   function part(parent, name, geometry, material, x, y, z) {
     const mesh = new THREE.Mesh(geometry, material);
@@ -88,12 +88,10 @@ export function createParkMascot(scene, details = null, season = 'Summer Celebra
   sphere(body, 'bermudaShorts', shorts, 0, 0.79, 0, 0.34, 0.3, 0.26);
   if (details?.mascot) addModelParts(body, details.mascot.body, [pink, hotPink], 'scriptedMascotDetails');
 
-  const neckCurve = new THREE.CatmullRomCurve3([
+  const neckCurve = new THREE.LineCurve3(
     new THREE.Vector3(0, 1.55, 0),
-    new THREE.Vector3(-0.15, 1.85, 0),
-    new THREE.Vector3(0.1, 2.1, 0),
-    new THREE.Vector3(0, 2.4, 0)
-  ]);
+    new THREE.Vector3(0, 2.32, 0)
+  );
   part(body, 'flamingoNeck', new THREE.TubeGeometry(neckCurve, 24, 0.12, 10, false), pink, 0, 0, 0);
   sphere(body, 'flamingoHead', pink, 0, 2.48, 0, 0.32, 0.29, 0.3);
   const beakCurve = new THREE.CatmullRomCurve3([
@@ -114,7 +112,7 @@ export function createParkMascot(scene, details = null, season = 'Summer Celebra
   part(body, 'fedoraCrown', new THREE.CylinderGeometry(0.22, 0.28, 0.32, 16), hotPink, 0, 2.94, 0);
   part(body, 'fedoraBand', new THREE.CylinderGeometry(0.27, 0.28, 0.08, 16), black, 0, 2.82, 0);
 
-  const logoGeometry = new THREE.PlaneGeometry(0.44, 0.11, 10, 1);
+  const logoGeometry = new THREE.PlaneGeometry(0.58, 0.18, 10, 1);
   const logoPositions = logoGeometry.attributes.position;
   for (let i = 0; i < logoPositions.count; i++) {
     const x = logoPositions.getX(i);

@@ -960,11 +960,17 @@ function start(name, models) {
   const clock = new THREE.Clock(); let sent = 0, lastEyeReflection = -Infinity;
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+    const pad = pollGamepad();
+    const padEnabled = pad && !armband.isOpen() && !webcamsOpen && $('custom').style.display !== 'flex' && $('activityPanel').style.display !== 'block' && $('challenge').style.display !== 'block' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+    if (padEnabled) {
+      camYaw -= pad.cam * dt * 2.5;
+      if (pad.jump) jump(); if (pad.grab) toggleCarry(); if (pad.wave) doEmote('wave'); if (pad.emotes) doEmote('cheer');
+    }
     const date = new Date(), clockMin = localClockMinutes(date);
     const breeze = (weather === 'rain' ? 2.8 : 1.2) * (0.8 + 0.2 * Math.sin(t * 0.7));
     const hair = { dt, rain: weather === 'rain', windX: breeze, windZ: breeze * 0.35, obstacles, groundHeight: heightAt };
-    let dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x;
-    let dz = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0) + joy.y;
+    let dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x + (padEnabled ? pad.x : 0);
+    let dz = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0) + joy.y + (padEnabled ? pad.y : 0);
     const now = performance.now(), len = Math.hypot(dx, dz), moving = len > 0.05;
     const frozen = meDown || now < lockUntil || !!riding || armband.isOpen() || webcamsOpen;
     if (frozen) { dx = dz = 0; }
@@ -989,7 +995,7 @@ function start(name, models) {
     if (moving || dragging) lastInput = now;
     const idleFor = (now - lastInput) / 1000;
     const temp = feelTemp(clockMin, weather), carried = carryingId();
-    const wantSprint = !['crawl', 'climb'].includes(activity) && (!!keys.shift || len > 0.95);
+    const wantSprint = !['crawl', 'climb'].includes(activity) && (!!keys.shift || !!(padEnabled && pad.sprint) || len > 0.95);
     const sprinting = vitals.update(dt, { sprinting: wantSprint, moving: moving && !frozen, hurt: meHurt, activity, staminaFactor: needs.staminaFactor }, { ...stats, drain: stats.drain * (temp === 'hot' ? 1.3 : 1) });
     if (vitals.winded && !wasWinded) $('hud').textContent = 'You are out of breath. Rest a moment!';
     wasWinded = vitals.winded;
@@ -1052,7 +1058,6 @@ function start(name, models) {
     stab = balanceFor({ slope: slopeNow, wet: weather === 'rain', mud: mudNow, load: carried ? Math.min(1, carried.userData.w / (stats.carryKg || 20)) : 0, hurt: meHurt, tired: vitals.tired ? 1 : 0, sprint: sprinting, agility: avatar.agility, level: avatar.level });
     if (moving && !frozen && grounded && Math.random() < stumbleRate(stab) * dt && vitals.trip()) { speedNow *= 0.3; $('hud').textContent = mudNow ? 'You slipped in the mud!' : 'You lost your footing on the slope!'; }
     const q = gov.sample(dt); if (q != null) applyQuality(q);
-    { const gp = pollGamepad(); if (gp && !armband.isOpen() && !webcamsOpen) { joy.x = gp.x; joy.y = gp.y; camYaw -= gp.cam * dt * 2.5; keys.shift = gp.sprint; if (gp.jump) jump(); if (gp.grab) toggleCarry(); if (gp.wave) doEmote('wave'); if (gp.emotes) doEmote('cheer'); } }
     if (moving && !frozen) meEmote = null;
 
     // social awareness: look at / greet the nearest player, wander gaze when distracted

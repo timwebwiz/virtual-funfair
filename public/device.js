@@ -14,11 +14,15 @@ export function detectDevice() {
 }
 
 // Gamepad (standard mapping): left stick moves, right stick turns the camera,
-// A jumps, B lifts/drops, X waves, RT/R1 sprints, Y opens the emote bar.
+// Xbox A / PlayStation Cross jumps, B / Circle lifts, X / Square waves,
+// Y / Triangle cheers, and RT / R1 sprints.
 const edges = {};
+let activePad = null;
 const pressed = (pad, i, name) => { const v = !!(pad.buttons[i] && pad.buttons[i].pressed), was = edges[name]; edges[name] = v; return v && !was; };
 export function pollGamepad() {
-  const pad = (navigator.getGamepads ? [...navigator.getGamepads()] : []).find(Boolean);
+  const pad = (navigator.getGamepads ? [...navigator.getGamepads()] : []).find(p => p && p.connected && p.mapping === 'standard');
+  const identity = pad ? `${pad.index}:${pad.id}` : null;
+  if (identity !== activePad) { Object.keys(edges).forEach(key => delete edges[key]); activePad = identity; }
   if (!pad) return null;
   const dz = v => (Math.abs(v) < 0.18 ? 0 : v);
   return {

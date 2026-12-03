@@ -39,7 +39,17 @@ test('wildlife roams in every habitat and can be observed near any animal', () =
   try {
     const scene = new THREE.Scene();
     const nature = createNature(scene);
-    assert.equal(nature.animals.length, HABITATS.length * 3);
+    for (const [kind, count] of [['rabbit', 2], ['squirrel', 2], ['bird', 3]]) {
+      for (let habitat = 0; habitat < HABITATS.length; habitat++) {
+        const animals = nature.animals.filter(a => a.kind === kind && a.habitat === habitat);
+        assert.equal(animals.length, count);
+        assert.equal(new Set(animals.map(a => a.root.position.toArray().join(','))).size, count);
+      }
+    }
+    assert.equal(nature.bees.length, HABITATS.length * 2);
+    assert.equal(nature.beetles.length, HABITATS.length * 2);
+    assert.notDeepEqual(nature.bees[0].position.toArray(), nature.bees[1].position.toArray());
+    assert.notDeepEqual(nature.beetles[0].position.toArray(), nature.beetles[1].position.toArray());
     assert.match(nature.observe({ x: 0, z: 0 }), /Walk toward a rabbit/);
     const [rabbit, squirrel, bird] = nature.animals;
     assert.match(nature.observe(rabbit.root.position), /rabbit/i);
@@ -61,9 +71,12 @@ test('wildlife roams in every habitat and can be observed near any animal', () =
     assert.match(nature.observeInsects(bed), /bee.*beetle/i);
     nature.update(0, bed);
     const [bee] = nature.bees, [beetle] = nature.beetles;
+    const secondBeeAtFlower = nature.bees[1].position.clone(), secondBeetleAtBurrow = nature.beetles[1].position.clone();
     const beeAtFlower = bee.position.clone(), beetleUnderground = beetle.position.y;
     nature.update(3, bed);
     assert.notDeepEqual(bee.position.toArray(), beeAtFlower.toArray());
+    assert.notDeepEqual(nature.bees[1].position.toArray(), secondBeeAtFlower.toArray());
+    assert.notDeepEqual(nature.beetles[1].position.toArray(), secondBeetleAtBurrow.toArray());
     assert.ok(beetle.position.y > beetleUnderground);
     nature.update(8, bed);
     assert.equal(beetle.position.y, beetleUnderground);
@@ -118,6 +131,10 @@ test('AngelScript builds usable animated wildlife and reports script errors', as
   try {
     const nature = createNature(new THREE.Scene(), models);
     assert.ok(nature.animals[0].body.children.length > 20);
+    for (const animal of nature.animals) {
+      const model = models[['rabbit', 'squirrel', 'bird'].indexOf(animal.kind)];
+      assert.equal(animal.body.children.filter(child => child.isMesh).length, model.filter(part => part[0] === 0).length);
+    }
     nature.update(3, { x: 0, z: 0 });
     assert.notEqual(nature.animals[2].wings[0].rotation.z, nature.animals[2].wings[1].rotation.z);
   } finally {
@@ -133,7 +150,9 @@ test('AngelScript details attach to nature, avatar rigs and rotating rides', asy
   ]);
   const runtime = await createRuntime({ wasmBinary: wasm });
   const details = buildParkDetails(runtime, script);
-  for (const kind of ['grass', 'tree', 'water', 'avatar', 'wheel', 'carousel']) assert.ok(details[kind].length > 0);
+  for (const kind of ['grass', 'tree', 'water', 'avatar', 'wheel', 'carousel', 'entrance']) assert.ok(details[kind].length > 0);
+  assert.ok(details.entrance.length > 30);
+  assert.ok(details.mascot.body.length > 10 && details.mascot.wing.length === 5);
   assert.throws(() => buildParkDetails(runtime, 'void build(int kind) { part(0, 5, 0, 0, 0, 1, 1, 1, 0); }'), /invalid model part/);
   const previousDocument = globalThis.document;
   globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, fillText() {} }) }) };

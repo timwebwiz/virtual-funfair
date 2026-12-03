@@ -2,29 +2,35 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Virtual Funfair</title>
+<title>Virtual Funfair Amusement Park</title>
+<link rel="icon" href="/park-logo.svg" type="image/svg+xml">
 <script type="importmap">{"imports":{"three":"/three/build/three.module.js"}}</script>
 <style>
- body{margin:0;overflow:hidden;font-family:system-ui,sans-serif;background:#10142a;color:#fff}
- #ui{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(#ff7eb3,#7a5cff)}
- .card{background:#0009;padding:24px;border-radius:16px;text-align:center;max-width:340px}
+ :root{--park-black:#171316;--park-maroon:#76233b;--park-gold:#e4b64f;--park-cream:#fff1cf}
+ body{margin:0;overflow:hidden;font-family:system-ui,sans-serif;background:var(--park-black);color:#fff}
+ #ui{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 20%,#76233b 0%,var(--park-black) 75%)}
+ .card{background:#171316ed;border:2px solid var(--park-gold);padding:24px;border-radius:16px;text-align:center;max-width:360px;max-height:90vh;overflow:auto;box-shadow:0 12px 48px #0009}
+ .card h1{color:var(--park-gold);font-size:clamp(1.45rem,6vw,2rem);text-shadow:0 2px 12px #76233b}
+ .park-logo{display:block;width:min(100%,520px);height:auto;margin:0 auto 12px}
  button,input{font-size:16px;padding:10px;margin:6px;border-radius:8px;border:0}
- button{background:#ffd23f;font-weight:700;cursor:pointer}
+ button{background:var(--park-gold);color:var(--park-black);font-weight:700;cursor:pointer}
+ button:hover{background:var(--park-cream)}
  video,canvas#snap{width:240px;border-radius:12px;display:none;margin:auto}
  #custom{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:#000b;z-index:5;overflow:auto}
- #custom .panel{display:flex;gap:16px;background:#1b1f3a;padding:18px;border-radius:16px;max-width:620px;flex-wrap:wrap;justify-content:center;max-height:96vh;overflow:auto}
+ #custom .panel{display:flex;gap:16px;background:var(--park-black);border:2px solid var(--park-gold);padding:18px;border-radius:16px;max-width:620px;flex-wrap:wrap;justify-content:center;max-height:96vh;overflow:auto}
  #fields{display:flex;flex-direction:column;gap:4px;min-width:240px}
  .row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px}
  .row input,.row select{margin:0;padding:4px;width:110px;font-size:14px}
  .row input[type=color]{padding:0;height:28px}
  .row input[type=checkbox]{width:auto}
- #preview{width:220px;height:300px;background:linear-gradient(#5b6cff,#c06cff);border-radius:12px}
+ #preview{width:220px;height:300px;background:linear-gradient(var(--park-maroon),var(--park-black));border-radius:12px}
  #hud{position:fixed;top:8px;left:8px;font-size:14px;text-shadow:0 0 4px #000}
  #natureRuntimeStatus{position:fixed;left:8px;top:75px;font-size:13px;background:#693c00;padding:4px;border-radius:4px}
  #natureRuntimeStatus:empty{display:none}
  #chat{position:fixed;bottom:8px;left:8px;display:none}
  #joy{position:fixed;bottom:20px;right:20px;width:120px;height:120px;border-radius:50%;background:#fff3;display:none;touch-action:none}
- #park{position:fixed;top:34px;left:50%;transform:translateX(-50%);font-size:13px;background:#000a;padding:4px 10px;border-radius:8px;pointer-events:none;max-width:calc(100vw - 16px);text-align:center;white-space:normal}
+ #park{position:fixed;top:34px;left:50%;transform:translateX(-50%);font-size:13px;background:#171316eF;border:1px solid var(--park-gold);padding:5px 12px;border-radius:8px;pointer-events:none;max-width:calc(100vw - 16px);text-align:center;white-space:normal}
+ #parkIdentity{display:block;color:var(--park-gold);font-size:15px;letter-spacing:.04em}
  #radio{font:12px monospace;color:#7CFC00;background:#000a;padding:6px;border-radius:8px;max-height:150px;overflow:auto}
  #radio div{margin:2px 0}
  #acts{position:fixed;bottom:20px;left:12px;display:none;gap:8px;flex-wrap:wrap;max-width:190px}
@@ -36,13 +42,23 @@
  #rideSafetyTitle{display:block;margin:2px 0 6px}
  #nub{position:absolute;width:50px;height:50px;border-radius:50%;background:#fff8;left:35px;top:35px}
  #activities{position:fixed;right:8px;top:110px;z-index:4}
- #activityPanel,#challenge{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:#1b1f3a;padding:16px;border-radius:12px;max-width:90vw;max-height:85vh;overflow:auto;text-align:center}
+ #activityPanel,#challenge{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--park-black);border:1px solid var(--park-gold);padding:16px;border-radius:12px;max-width:90vw;max-height:85vh;overflow:auto;text-align:center}
  #activityPanel button{padding:7px;margin:3px}
  #challenge meter{width:200px}
  #armbandButton{position:fixed;right:8px;top:160px;z-index:4;display:none}
+ #webcamsButton{position:fixed;right:8px;top:210px;z-index:4;display:none}
+ #webcamsPanel{position:fixed;z-index:8;top:8px;left:50%;transform:translateX(-50%);background:#171316f2;border:1px solid var(--park-gold);border-radius:10px;padding:8px;max-width:90vw;text-align:center}
+ #webcamsPanel select,#webcamsPanel button{font:inherit;padding:8px;margin:3px}
+ #webcamsPanel p{margin:4px;font-size:12px}
  #voiceControls{position:fixed;left:8px;top:110px;z-index:4;display:none;background:#000b;border-radius:8px;padding:4px;max-width:230px;font-size:12px}
  #voiceControls button{font-size:13px;padding:6px;margin:2px}
- #armband{display:none;position:fixed;inset:5vh 5vw;z-index:7;background:#1b1f3a;border:2px solid #ffd23f;border-radius:16px;padding:16px;overflow:auto;max-width:800px;margin:auto;box-shadow:0 4px 30px #000b}
+ #parkAudioControls{position:fixed;right:8px;top:76px;z-index:4;display:none;background:#171316eF;border:1px solid var(--park-gold);border-radius:8px;padding:4px;max-width:230px;font-size:12px}
+ #parkAudioControls[open]{max-height:70vh;overflow:auto}
+ #parkAudioControls summary{color:var(--park-gold);cursor:pointer;font-weight:700;padding:4px}
+ #parkAudioControls button{font-size:12px;padding:6px;margin:2px}
+ #parkAudioStatus{display:block;color:var(--park-cream);padding:2px 4px}
+ #armbandLogo{display:block;width:min(100%,520px);height:auto;margin:8px auto 16px}
+ #armband{display:none;position:fixed;inset:5vh 5vw;z-index:7;background:var(--park-black);border:2px solid var(--park-gold);border-radius:16px;padding:16px;overflow:auto;max-width:800px;margin:auto;box-shadow:0 4px 30px #000b}
  #armband.open{display:block}
  #armband h2,#armband h3{margin:8px 0}
  #armband p{margin:6px 0}
@@ -57,20 +73,43 @@
  #armband textarea{max-width:100%;font:inherit}
 </style></head><body>
 <div id="ui"><div class="card">
- <h1>🎡 Virtual Funfair</h1>
+ <img class="park-logo" src="/park-logo.svg" alt="Virtual Funfair Amusement Park. Let's Get This Party Started!">
+ <h1>🎡 Virtual Funfair Amusement Park</h1>
+ <p>Let's Get This Party Started!</p>
  <p>Add a photo of yourself to create your 3-D avatar.</p>
+ <p>Explore accessible Midway Avenue, with a flush, clearly marked route, rest spaces beside benches, seasonal shops and live performances.</p>
+ <p>Meet Funfair Flamingo, the park's official mascot, on Midway Avenue!</p>
+ <details><summary>Park rules and conduct</summary><ol data-park-rules style="text-align:left"></ol><p>Violations may lead to warnings, temporary suspensions or permanent account bans after human review. Guests can enter anonymously; account restrictions cannot reliably identify them.</p></details>
+ <section aria-label="Park hours and updates">
+  <strong>Park hours (Mountain Time)</strong>
+  <p>Sunday–Thursday: 8:00 am–7:00 pm<br>Friday–Saturday: 7:00 am–11:00 pm</p>
+  <p data-park-hours-status>Checking operating hours…</p>
+  <div data-park-notices>Checking park notices…</div>
+  <p>Funfair Flamingo parades and stage performances recur locally during your visit.</p>
+  <form data-newsletter-form><label>Email park updates <input type="email" name="email" required maxlength="254" autocomplete="email"></label><button type="submit">Subscribe</button><p data-newsletter-status role="status"></p></form>
+  <p>Subscription requires email confirmation. Unsubscribe using the link in any update.</p>
+ </section>
+ <img src="/funfair-flamingo.svg" alt="Funfair Flamingo in a pink fedora and sunglasses, holding a mocktail." style="width:120px;height:auto">
  <input id="name" placeholder="Your name" maxlength="20"><br>
  <input id="file" type="file" accept="image/*" capture="user"><br>
  <button id="cam">📷 Use camera</button><button id="shot" style="display:none">Capture</button>
  <video id="vid" autoplay playsinline muted></video><canvas id="snap" width="256" height="256"></canvas>
- <br><button id="custBtn">🎨 Customize avatar</button><br><button id="go">Enter the Funfair</button>
+ <br><button id="custBtn">🎨 Customize avatar</button><br><button id="go">Enter the Park</button>
  <p id="msg" style="font-size:12px"></p>
 </div></div>
 <div id="custom"><div class="panel"><div><canvas id="preview" width="220" height="300"></canvas><p style="font-size:12px;margin:6px 0">Yellow bar = 175 cm. Height and build adjust the stylized avatar.</p></div><div><div id="fields"></div><button id="randomize">🎲 Random</button><button id="custDone">Done</button></div></div></div>
 <div id="hud" aria-live="polite">WASD / arrows / joystick: move · E: shout (attracts security) · F: faint · H: injured · C: severe emergency (medic + ambulance) · R: call maintenance · L: drop litter · M: edit avatar · Shift: sprint · Space: jump · G: lift/drop crate (walk into crates to push) · 1-0/X: emotes · Q: shake head · K: fist · drag: rotate camera</div>
 <div id="natureRuntimeStatus" role="status"></div>
+<details id="parkAudioControls">
+ <summary>🎵 Park audio</summary>
+ <button id="parkMusicToggle" type="button" aria-pressed="false">🎵 Park music: Off</button>
+ <button id="parkEffectsToggle" type="button" aria-pressed="false">🔔 Ride sound effects: Off</button>
+ <button id="parkAnnouncementsToggle" type="button" aria-pressed="false">📣 Ride announcements: Off</button>
+ <button id="parkWelcomeAnnouncement" type="button">📣 Hear welcome</button>
+ <span id="parkAudioStatus" role="status" aria-live="polite">Music, sound effects and ride announcements are off. Audio is optional.</span>
+</details>
 <input id="chat" placeholder="Say something + Enter" maxlength="120">
-<div id="park">🧹 Cleanliness <b id="cl">100</b>% · <span id="rd">Rides: all running</span></div>
+<div id="park"><strong id="parkIdentity">🎡 Virtual Funfair Amusement Park</strong>🧹 Cleanliness <b id="cl">100</b>% · <span id="rd">Rides: all running</span></div>
 <button id="activities" style="display:none">Activities</button>
 <div id="voiceControls"><button id="voiceListen" aria-pressed="false">Enable voice</button><button id="voiceMic" aria-pressed="false" disabled>Turn microphone on</button><div id="voiceStatus" aria-live="polite">Voice off.</div></div>
 <div id="rideSafetyControls" aria-live="polite">
@@ -80,12 +119,27 @@
  <small>Use for an in-game safety concern. This does not contact real emergency services.</small>
 </div>
 <button id="armbandButton" aria-haspopup="dialog">⌚ Armband</button>
+<button id="webcamsButton" aria-controls="webcamsPanel" aria-expanded="false">Park cameras</button>
+<section id="webcamsPanel" aria-label="Park camera views" hidden>
+ <label>Camera <select id="webcamsSelect"></select></label><button id="webcamsClose" type="button">Return to park</button>
+ <p>Virtual views only; images are not recorded or broadcast. Restroom areas are private. Security uses simulated game state, not video monitoring.</p>
+ <p id="webcamsStatus" role="status"></p>
+</section>
 <div id="armband" role="dialog" aria-modal="true" aria-labelledby="armbandTitle">
  <button id="armbandClose" style="float:right">Close</button>
  <h2 id="armbandTitle">⌚ Smart armband</h2>
- <p class="notice">Game simulation only: no real-world tracking, messages to staff or emergency response. For a real emergency, contact local emergency services. Virtual purchases use Stripe Checkout.</p>
+ <img id="armbandLogo" src="/park-logo.svg" alt="Virtual Funfair Amusement Park — Let's Get This Party Started!">
+ <p class="notice">Game simulation only: no real-world tracking or emergency response. Reports below are saved for operator review, not immediate assistance. For a real emergency, contact local emergency services. Virtual purchases use Stripe Checkout.</p>
  <div class="arm-grid">
-  <section><h3>Rides &amp; events</h3><div id="armbandRides"></div><p>Events: Target and ball timing games are available at their plaza facilities.</p><p id="armbandRecommend"></p></section>
+  <section class="arm-wide"><h3>Park rules and reporting</h3><ol data-park-rules></ol>
+   <p>Rule violations may lead to warnings, temporary suspensions or permanent account bans after human review. Automated warnings currently cover only explicitly dropping litter. Account bans do not identify anonymous guests.</p>
+   <form id="parkReportForm"><label>Player involved (optional) <select id="parkReportSubject"><option value="">General concern</option></select></label><br>
+    <label>What happened? <textarea id="parkReportDescription" maxlength="500" required rows="3"></textarea></label><br>
+    <button type="submit">Send report for review</button></form>
+   <p>Reports are stored for operator review; no immediate response is guaranteed. Avoid sharing sensitive personal information.</p><p id="parkReportStatus" role="status"></p>
+  </section>
+  <section><h3>Rides &amp; events</h3><div id="armbandRides"></div><p>Events: Target and ball timing games are available at their plaza facilities. Funfair Flamingo parades and stage performances recur locally.</p><p id="armbandRecommend"></p></section>
+  <section><h3>Park hours &amp; updates</h3><p>Sunday–Thursday: 8:00 am–7:00 pm<br>Friday–Saturday: 7:00 am–11:00 pm Mountain Time</p><p data-park-hours-status>Checking operating hours…</p><div data-park-notices>Checking park notices…</div><form data-newsletter-form><label>Email park updates <input type="email" name="email" required maxlength="254" autocomplete="email"></label><button type="submit">Subscribe</button><p data-newsletter-status role="status"></p></form><p>Confirm by email; unsubscribe using the link in an update.</p></section>
   <section><h3>Your park map</h3><p>Approximate game coordinates; not navigation or real-world location.</p><svg id="armbandMap" viewBox="0 0 200 200" role="img" aria-label="Map of in-game rides, facilities and your avatar"></svg><div id="armbandPlaces"></div>
    <label>Favorite place <select id="armbandFavorite"></select></label></section>
   <section><h3>Account &amp; virtual purchases</h3><p id="accountStatus" aria-live="polite">Checking account…</p><form id="accountForm"><label>Email <input id="accountEmail" type="email" autocomplete="email" required maxlength="254"></label><label>Password <input id="accountPassword" type="password" autocomplete="current-password" required minlength="10" maxlength="1024"></label><button type="submit">Sign in</button><button type="button" id="accountRegister">Register</button></form><button id="accountLogout" hidden>Sign out</button><p id="tokenBalance">Sign in to see your token balance.</p><p id="ticketBalance">Sign in to see your ticket balance.</p><label>Exchange tokens for tickets <input id="exchangeTicketAmount" type="number" min="1" step="1" value="1"></label><button id="exchangeTokens" disabled>Exchange (20 tokens per ticket)</button><p id="exchangeStatus" aria-live="polite"></p><p id="dailyRewardStatus" aria-live="polite">Sign in to track daily rewards.</p><button data-checkout="tokens_200_usd_500" disabled>Buy 200 virtual tokens for $5.00 USD</button><button data-checkout="tickets_10_usd_500" disabled>Buy 10 virtual tickets for $5.00 USD</button><button data-checkout="tickets_50_usd_2000" disabled>Buy 50 virtual tickets for $20.00 USD</button><button data-checkout="tickets_100_usd_3500" disabled>Buy 100 virtual tickets for $35.00 USD</button><p>Every player starts with 100 tokens and 100 tickets. Tokens and tickets are virtual, not admission or physical park goods. Full park day passes cost 400 tokens or 20 tickets.</p><p id="checkoutStatus" aria-live="polite"></p></section>
@@ -157,14 +211,22 @@
  <div><button data-activity="eat">Eat</button><button data-activity="drink">Drink</button><button data-activity="restroom">Restroom</button></div>
  <div><button data-activity="game">Target game</button><button data-activity="sport">Ball game</button></div>
  <div><button data-activity="observe">Observe wildlife</button></div>
+ <div><button data-activity="greetMascot">Greet Funfair Flamingo</button></div>
+ <div role="group" aria-label="Midway Avenue parade participation"><strong>Join the parade when it passes</strong><button data-activity="paradeWave">Wave</button><button data-activity="paradeCheer">Cheer</button><button data-activity="paradeDance">Dance</button></div>
  <div><button data-activity="insects">Observe insects</button><button data-activity="exhibit">Read nature exhibit</button></div>
  <div><button data-activity="tourStart">Start guided tour</button><button data-activity="tourNext">Continue tour</button></div>
  <div><button data-activity="workshopStart">Start pollinator workshop</button><button data-activity="workshopNext">Workshop next step</button></div>
  <div><button data-activity="wheel">Ferris wheel</button><button data-activity="carousel">Carousel</button></div>
+ <div><button data-activity="armbandKiosk">First-visit armband kiosk</button><button data-activity="guestServices">Guest services</button></div>
+ <div><button data-activity="securityCheckpoint">Security checkpoint</button><button data-activity="fossilCompass">Fossil compass</button></div>
+ <p>Midway Avenue has a flush six-metre clear route, a contrasting guide strip and level rest bays beside benches. At the south entrance, keep the wide, step-free center lane open for parades. Use the marked side queues and drop-off/pick-up bays; entrance counters and routes are step-free.</p>
  <button id="closeActivities">Close</button>
 </div>
 <div id="challenge" role="dialog" aria-label="Timing game"><p id="challengeText"></p><meter id="aimMeter" min="0" max="1" value="0"></meter><p>Press when the meter is near full.</p><button id="shoot">Shoot</button><button id="cancelChallenge">Cancel</button></div>
 <div id="acts"><button id="bShout" aria-label="Shout">📢</button><button id="bFaint" aria-label="Faint">😵</button><button id="bHurt" aria-label="Hurt">🩹</button><button id="bCrit" aria-label="Severe emergency">🚑</button><button id="bMaint" aria-label="Call maintenance">🧰</button><button id="bLitter" aria-label="Drop litter">🗑️</button><button id="bJump" aria-label="Jump">⤴️</button><button id="bGrab" aria-label="Lift or drop crate">📦</button><button id="bEdit" aria-label="Edit avatar">🎨</button></div>
 <div id="joy"><div id="nub"></div></div>
+<script type="module" src="park-hours-ui.js"></script>
+<script type="module" src="park-rules-ui.js"></script>
+<script type="module" src="subscription.js"></script>
 <script type="module" src="main.js"></script>
 </body></html>

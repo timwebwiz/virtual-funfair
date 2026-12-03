@@ -13,6 +13,14 @@ import { createNatureEducation } from './nature-education.js';
 import { loadWildlifeModels } from './wildlife-models.js';
 import { addModelParts } from './model-parts.js';
 import { createSky } from './sky.js';
+import { createMidwayAvenue } from './midway-avenue.js';
+import { createParkEntryArea } from './park-entry.js';
+import { createParkEntrance } from './park-branding.js';
+import { localClockMinutes } from './park-hours.js';
+import { PARK_BRAND, PARK_BRAND_COLORS } from './park-brand.js';
+import { createParkAudio } from './park-audio.js';
+import { canJoinParade, createParkMascot, PARADE_JOIN_RANGE } from './park-mascot.js';
+import { createParkCameras, renderCameraView } from './park-cameras.js';
 
 const dev = detectDevice();
 import { initCustomizer } from './customizer.js';
@@ -79,6 +87,51 @@ $('go').onclick = async () => {
 
 // ---------- World ----------
 function start(name, models) {
+  const parkAudio = createParkAudio(rideAudio);
+  $('parkAudioControls').style.display = 'block';
+  $('parkMusicToggle').onclick = async () => {
+    try {
+      const enabled = await parkAudio.setMusicEnabled(!parkAudio.enabled);
+      $('parkMusicToggle').textContent = `🎵 Park music: ${enabled ? 'On' : 'Off'}`;
+      $('parkMusicToggle').setAttribute('aria-pressed', String(enabled));
+      $('parkAudioStatus').textContent = enabled
+        ? 'Original park theme music is on.'
+        : 'Park music is off.';
+    } catch (error) {
+      console.error('Unable to change park audio:', error);
+      $('parkAudioStatus').textContent = error.message || 'Park audio could not be started.';
+    }
+  };
+  $('parkEffectsToggle').onclick = async () => {
+    try {
+      const enabled = await parkAudio.setEffectsEnabled(!parkAudio.effectsEnabled);
+      $('parkEffectsToggle').textContent = `🔔 Ride sound effects: ${enabled ? 'On' : 'Off'}`;
+      $('parkEffectsToggle').setAttribute('aria-pressed', String(enabled));
+      $('parkAudioStatus').textContent = enabled
+        ? 'Ride sound effects are on.'
+        : 'Ride sound effects are off.';
+    } catch (error) {
+      console.error('Unable to change park sound effects:', error);
+      $('parkAudioStatus').textContent = error.message || 'Park sound effects could not be started.';
+    }
+  };
+  $('parkWelcomeAnnouncement').onclick = () => {
+    if (!parkAudio.announceWelcome()) {
+      $('parkAudioStatus').textContent = 'Spoken announcements are unavailable in this browser.';
+      return;
+    }
+    $('parkAudioStatus').textContent = `${PARK_BRAND.name}. ${PARK_BRAND.slogan}`;
+  };
+  $('parkAnnouncementsToggle').onclick = () => {
+    const requested = $('parkAnnouncementsToggle').getAttribute('aria-pressed') !== 'true';
+    const enabled = parkAudio.setAnnouncementsEnabled(requested);
+    $('parkAnnouncementsToggle').textContent = `📣 Ride announcements: ${enabled ? 'On' : 'Off'}`;
+    $('parkAnnouncementsToggle').setAttribute('aria-pressed', String(enabled));
+    $('parkAudioStatus').textContent = requested && !enabled
+      ? 'Spoken announcements are unavailable in this browser.'
+      : enabled ? 'Spoken ride announcements are on.' : 'Spoken ride announcements are off.';
+  };
+
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
@@ -88,6 +141,7 @@ function start(name, models) {
   const eyeReflections = createEyeReflections(renderer, scene);
   scene.background = new THREE.Color('#87ceeb');
   scene.fog = new THREE.Fog('#87ceeb', 40, 120);
+  const parkEntrance = createParkEntrance(scene, undefined, parkDetails?.entrance);
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 300);
   const skyDome = createSky(scene);
   addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
@@ -116,6 +170,9 @@ function start(name, models) {
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(22, 64), new THREE.MeshStandardMaterial({ color: '#d9c9a3' }));
   plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.01; plaza.receiveShadow = true; scene.add(plaza);
+  const midwayAvenue = createMidwayAvenue(scene);
+  const parkEntry = createParkEntryArea(scene);
+  const mascot = createParkMascot(scene, parkDetails, midwayAvenue.season);
 
   // hills (smooth cosine bumps matching terrain.js) and mud patches
   for (const o of HILLS) {
@@ -141,7 +198,7 @@ function start(name, models) {
     new THREE.MeshStandardMaterial({ color: '#b8c2c7', metalness: 0.6, roughness: 0.3 }),
     new THREE.MeshStandardMaterial({ color: '#f3d16b', metalness: 0.5, roughness: 0.35 })
   ], 'scriptedWheel');
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(10, 0.25, 12, 64), new THREE.MeshStandardMaterial({ color: '#e63946', metalness: 0.5 }));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(10, 0.25, 12, 64), new THREE.MeshStandardMaterial({ color: PARK_BRAND.maroon, metalness: 0.5 }));
   wheel.add(ring);
   const cabins = [], cabinRestraints = [], wheelLights = [];
   const wheelBulbMaterial = () => new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.7, roughness: 0.25 });
@@ -155,9 +212,8 @@ function start(name, models) {
     const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 20), new THREE.MeshStandardMaterial({ color: '#ccc' }));
     spoke.rotation.z = a; wheel.add(spoke);
     const cab = new THREE.Group();
-    const cabColor = new THREE.Color().setHSL(i / 12, 0.8, 0.55);
-    const cabMaterial = new THREE.MeshStandardMaterial({ color: cabColor, roughness: 0.65 });
-    const seatMaterial = new THREE.MeshStandardMaterial({ color: '#f4e3c1', roughness: 0.9 });
+    const cabMaterial = new THREE.MeshStandardMaterial({ color: PARK_BRAND_COLORS[i % PARK_BRAND_COLORS.length], roughness: 0.65 });
+    const seatMaterial = new THREE.MeshStandardMaterial({ color: PARK_BRAND.cream, roughness: 0.9 });
     const floorMaterial = new THREE.MeshStandardMaterial({ color: '#58616c', roughness: 1 });
     const addCabPart = (geometry, material, x, y, z) => {
       const part = new THREE.Mesh(geometry, material);
@@ -191,20 +247,21 @@ function start(name, models) {
     new THREE.MeshStandardMaterial({ color: '#f3d16b', metalness: 0.5, roughness: 0.35 }),
     new THREE.MeshStandardMaterial({ color: '#f9e1a3', roughness: 0.55 })
   ], 'scriptedCarousel');
-  carousel.add(new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 0.4, 32), new THREE.MeshStandardMaterial({ color: '#f4a261', roughness: 1 })));
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(7, 3, 32), new THREE.MeshStandardMaterial({ color: '#e76f51' }));
+  carousel.add(new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 0.4, 32), new THREE.MeshStandardMaterial({ color: PARK_BRAND.black, roughness: 1 })));
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(7, 3, 32), new THREE.MeshStandardMaterial({ color: PARK_BRAND.maroon }));
   roof.position.y = 6; carousel.add(roof);
   for (let i = 0; i < 12; i++) {
     const a = i / 12 * Math.PI * 2;
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(i / 12, 0.9, 0.65), emissive: new THREE.Color().setHSL(i / 12, 0.9, 0.65), emissiveIntensity: 0.7, roughness: 0.25 }));
+    const color = PARK_BRAND_COLORS[i % PARK_BRAND_COLORS.length];
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.7, roughness: 0.25 }));
     bulb.position.set(Math.cos(a) * 5.7, 4.65, Math.sin(a) * 5.7); carousel.add(bulb); carouselLights.push(bulb);
   }
   const horses = [];
   for (let i = 0; i < 8; i++) {
     const a = i / 8 * Math.PI * 2;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 5), new THREE.MeshStandardMaterial({ color: '#ffd700', metalness: 0.8 }));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 5), new THREE.MeshStandardMaterial({ color: PARK_BRAND.gold, metalness: 0.8 }));
     pole.position.set(Math.cos(a) * 4, 2.7, Math.sin(a) * 4); carousel.add(pole);
-    const h = new THREE.Group(), horseMaterial = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(i / 8, 0.6, 0.8), roughness: 0.7 });
+    const h = new THREE.Group(), horseMaterial = new THREE.MeshStandardMaterial({ color: PARK_BRAND_COLORS[i % PARK_BRAND_COLORS.length], roughness: 0.7 });
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.7, 1.25), horseMaterial);
     body.position.y = 0.08; body.castShadow = true; h.add(body);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), horseMaterial);
@@ -227,11 +284,13 @@ function start(name, models) {
     h.position.set(Math.cos(a) * 4, 1.6, Math.sin(a) * 4); h.rotation.y = -a; h.castShadow = true; carousel.add(h); horses.push(h);
   }
   carousel.position.set(22, 0.2, -26); scene.add(carousel);
+  const parkCameras = createParkCameras(scene, cabins, horses, innerWidth / innerHeight);
+  addEventListener('resize', () => parkCameras.resize(innerWidth / innerHeight));
 
   // Booths with bunting
   for (let i = 0; i < 6; i++) {
     const a = i / 6 * Math.PI * 2, r = 18;
-    const b = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 3), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(i / 6, 0.7, 0.5) }));
+    const b = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 3), new THREE.MeshStandardMaterial({ color: PARK_BRAND_COLORS[i % PARK_BRAND_COLORS.length] }));
     b.position.set(Math.cos(a) * r, 1.5, Math.sin(a) * r); b.lookAt(0, 1.5, 0); b.castShadow = true; scene.add(b);
   }
 
@@ -409,15 +468,7 @@ function start(name, models) {
   };
   let rideFault = [0, 0], rideOperations = {};
   const playRideCue = emergency => {
-    if (!rideAudio || rideAudio.state !== 'running') return;
-    const now = rideAudio.currentTime;
-    const frequencies = emergency ? [740, 520, 740] : [440, 660];
-    frequencies.forEach((frequency, index) => {
-      const start = now + index * 0.16, oscillator = rideAudio.createOscillator(), gain = rideAudio.createGain();
-      oscillator.type = emergency ? 'square' : 'sine'; oscillator.frequency.setValueAtTime(frequency, start);
-      gain.gain.setValueAtTime(0.0001, start); gain.gain.exponentialRampToValueAtTime(0.035, start + 0.025); gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.14);
-      oscillator.connect(gain); gain.connect(rideAudio.destination); oscillator.start(start); oscillator.stop(start + 0.15);
-    });
+    parkAudio.playRideCue(emergency);
   };
   const npcs = new Map(); // id -> {g, bubble, bt}
   const bubble = () => {
@@ -461,7 +512,7 @@ function start(name, models) {
   };
   const setDown = (g, d) => { g.rotation.x = d ? -Math.PI / 2 : 0; g.userData.down = !!d; };
   const sky = { clear: new THREE.Color('#87ceeb'), rain: new THREE.Color('#6b7785') };
-  let weather = 'clear', clockMin = 540, rainTarget = 0;
+  let weather = 'clear', rainTarget = 0;
   const rain = new THREE.Points(
     new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(1500 * 3).map((_, i) => i % 3 === 1 ? Math.random() * 30 : (Math.random() - 0.5) * 60), 3)),
     new THREE.PointsMaterial({ color: '#9bd', size: 0.12 }));
@@ -554,25 +605,58 @@ function start(name, models) {
     finally { button.disabled = $('voiceListen').getAttribute('aria-pressed') !== 'true'; }
   };
   let myId = null;
+  let moderationMessage = '';
+  async function syncParkAccount(signedIn = true, required = false) {
+    if (!signedIn) {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'account-logout' }));
+      return;
+    }
+    try {
+      const response = await fetch('/api/park-ticket', { method: 'POST', credentials: 'same-origin', cache: 'no-store' });
+      if (!required && (response.status === 401 || response.status === 503)) return;
+      if (!response.ok) throw new Error('Account verification unavailable');
+      const { ticket } = await response.json();
+      if (ws.readyState === 1 && myId !== null) ws.send(JSON.stringify({ t: 'account-auth', ticket }));
+    } catch (error) {
+      console.error('Park account verification failed:', error);
+      moderationMessage = 'Account verification failed; refresh to reconnect.';
+      $('hud').textContent = moderationMessage;
+      if (required && ws.readyState < 2) ws.close();
+    }
+  }
   ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, avatar, dev: dev.kind }));
   ws.onclose = () => {
+    parkAudio.dispose();
+    $('parkMusicToggle').textContent = '🎵 Park music: Off';
+    $('parkMusicToggle').setAttribute('aria-pressed', 'false');
+    $('parkEffectsToggle').textContent = '🔔 Ride sound effects: Off';
+    $('parkEffectsToggle').setAttribute('aria-pressed', 'false');
+    $('parkAnnouncementsToggle').textContent = '📣 Ride announcements: Off';
+    $('parkAnnouncementsToggle').setAttribute('aria-pressed', 'false');
     voice.disable(); $('voiceListen').disabled = true;
     if (riding) { const r = RIDES[riding]; riding = null; activity = ''; me.position.set(r.x, heightAt(r.x, r.z), r.z); vy = 0; }
-    $('hud').textContent = 'Disconnected from the park. Refresh to reconnect.';
+    $('hud').textContent = moderationMessage || 'Disconnected from the park. Refresh to reconnect.';
   };
   ws.onmessage = e => {
     if (e.data instanceof ArrayBuffer) { voice.receive(e.data); return; }
     const m = JSON.parse(e.data);
-    if (m.t === 'welcome') { myId = m.id; $('voiceControls').style.display = 'block'; const self = m.players.find(p => p.id === myId); if (self) me.position.set(self.x, heightAt(self.x, self.z), self.z); m.players.forEach(p => p.id !== myId && makePlayer(p)); obstacles = m.obstacles || []; collide(me.position); m.npcs.forEach(addNpc); (m.stations || []).forEach(buildStation); (m.crates || []).forEach(addCrate); if (m.pad) buildPad(m.pad); }
+    if (m.t === 'welcome') { myId = m.id; $('hud').textContent = 'Welcome! Park rules and reporting are available in your armband.'; syncParkAccount(); $('voiceControls').style.display = 'block'; const self = m.players.find(p => p.id === myId); if (self) me.position.set(self.x, heightAt(self.x, self.z), self.z); m.players.forEach(p => p.id !== myId && makePlayer(p)); obstacles = m.obstacles || []; collide(me.position); m.npcs.forEach(addNpc); (m.stations || []).forEach(buildStation); (m.crates || []).forEach(addCrate); if (m.pad) buildPad(m.pad); }
     else if (m.t === 'roster') m.npcs.forEach(addNpc);
     else if (m.t === 'npcs') {
       parkSnapshot = true;
       const previousRideOperations = rideOperations;
-      weather = m.w; clockMin = m.c; syncLitter(m.l || []); rideFault = m.r || [0, 0]; rideOperations = m.ops || {};
+      weather = m.w; syncLitter(m.l || []); rideFault = m.r || [0, 0]; rideOperations = m.ops || {};
+      parkCameras.setDrone(m.securityDrone);
       for (const key of Object.keys(RIDES)) {
         const phase = rideOperations[key]?.phase;
-        if (phase !== previousRideOperations[key]?.phase && phase === 'running') playRideCue(false);
-        if (phase !== previousRideOperations[key]?.phase && phase === 'stopped') playRideCue(true);
+        if (phase !== previousRideOperations[key]?.phase && phase === 'running') {
+          playRideCue(false);
+          parkAudio.announceRideChange(RIDES[key].label, phase);
+        }
+        if (phase !== previousRideOperations[key]?.phase && phase === 'stopped') {
+          playRideCue(true);
+          parkAudio.announceRideChange(RIDES[key].label, phase);
+        }
       }
       if (m.angles) { wheel.rotation.z = m.angles[0]; carousel.rotation.y = m.angles[1]; }
       $('cl').textContent = m.cl; {
@@ -624,6 +708,8 @@ function start(name, models) {
     else if (m.t === 'crate') { const c = crates.get(m.id); if (c && c.userData.by == null) { c.userData.x = m.x; c.userData.z = m.z; c.position.set(m.x, c.userData.sz / 2, m.z); } }
     else if (m.t === 'carry') { const c = crates.get(m.id); if (c) { if (m.by == null) putCrate(c, m.x, m.z); else { c.userData.by = m.by; attach(c); if (m.by === myId) $('hud').textContent = `You lifted a ${m.w} kg crate. Press G to put it down.`; } } }
     else if (m.t === 'note') $('hud').textContent = m.text;
+    else if (m.t === 'moderation') { moderationMessage = m.text; $('hud').textContent = m.text; }
+    else if (m.t === 'report-result') $('parkReportStatus').textContent = m.text;
     else if (m.t === 'bonus') { xp += m.xp; try { localStorage.setItem('vf-xp', String(Math.floor(xp))); } catch {} $('hud').textContent = m.text; }
     else if (m.t === 'leave') { voice.remove(m.id); const g = others.get(m.id); if (g) { scene.remove(g); others.delete(m.id); } }
     else if (m.t === 'chat') { $('hud').textContent = `${m.id === myId ? name : 'Player ' + m.id}: ${m.text}`; }
@@ -655,9 +741,40 @@ function start(name, models) {
     if (activity === 'climb') { me.position.y = heightAt(me.position.x, me.position.z); vy = 0; }
     activity = ''; activityUntil = 0; challenge = null; $('challenge').style.display = 'none';
   };
+  const paradeEmotes = { paradeWave: 'wave', paradeCheer: 'cheer', paradeDance: 'dance' };
   const startActivity = action => {
     $('activityPanel').style.display = 'none';
+    if (Object.hasOwn(paradeEmotes, action)) {
+      if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
+        $('hud').textContent = 'Stand on the ground and put down any crate before joining the parade.';
+        return;
+      }
+      if (!canJoinParade(me.position, mascot.group.position, mascot.group.userData.appearance)) {
+        $('hud').textContent = `Follow Midway Avenue and come within ${PARADE_JOIN_RANGE} m of Funfair Flamingo during a parade or performance to join.`;
+        return;
+      }
+      const emote = paradeEmotes[action];
+      $('hud').textContent = doEmote(emote) ? `You joined the parade with a ${emote}!` : 'Finish your current action before joining the parade.';
+      return;
+    }
+    if (['armbandKiosk', 'guestServices', 'securityCheckpoint', 'fossilCompass'].includes(action)) {
+      if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
+        $('hud').textContent = 'Stand on the ground and put down any crate before using entrance services.'; return;
+      }
+      const result = parkEntry.interact(action, me.position);
+      if (!result) return;
+      $('hud').textContent = result.message;
+      if (result.openArmband) $('armbandButton').click();
+      return;
+    }
     if (action === 'observe') { $('hud').textContent = nature.observe(me.position); return; }
+    if (action === 'greetMascot') {
+      if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
+        $('hud').textContent = 'Stand on the ground and put down any crate before greeting Funfair Flamingo.'; return;
+      }
+      $('hud').textContent = mascot.greet(me.position);
+      return;
+    }
     if (['insects', 'exhibit', 'tourStart', 'tourNext', 'workshopStart', 'workshopNext'].includes(action)) {
       if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
         $('hud').textContent = 'Stand on the ground and put down any crate before using nature activities.'; return;
@@ -715,7 +832,7 @@ function start(name, models) {
     challenge = null; $('challenge').style.display = 'none'; activityUntil = performance.now() + 1500;
   };
   addEventListener('keydown', e => {
-    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || armband.isOpen() || $('custom').style.display === 'flex' || $('activityPanel').style.display === 'block' || $('challenge').style.display === 'block') return;
+    if (!$('webcamsPanel').hidden || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || armband.isOpen() || $('custom').style.display === 'flex' || $('activityPanel').style.display === 'block' || $('challenge').style.display === 'block') return;
     const k = e.key.toLowerCase(); keys[k] = true;
     if (k === 'm') openCustom();
     lastInput = performance.now();
@@ -748,6 +865,7 @@ function start(name, models) {
   const chat = $('chat'); chat.style.display = 'block';
   chat.onkeydown = e => { if (e.key === 'Enter' && chat.value) { const cm = moodFromChat(chat.value); if (cm) { chatMood = cm; chatMoodUntil = performance.now() + 8000; } ws.send(JSON.stringify({ t: 'chat', text: chat.value })); $('hud').textContent = `${name}: ${chat.value}`; chat.value = ''; chat.blur(); } };
   const armband = initArmband({
+    onAccountChange: signedIn => syncParkAccount(signedIn, signedIn),
     getState: () => ({ position: me.position, needs, interest: avatar.interest, mood: avatar.mood, faults: rideFault, weather, xp, connected: ws.readyState === 1 && parkSnapshot, players: [...others.values()].map(g => g.userData.name) }),
     support: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; callMaint(); return 'In-game maintenance requested; this is only a simulation.'; },
     emergency: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; if (meDown) return 'Your avatar is already down.'; critical(); return 'Simulated emergency triggered for your avatar; no real responders are contacted.'; },
@@ -775,7 +893,50 @@ function start(name, models) {
     chat: () => chat.focus(),
     onOpen: () => { Object.keys(keys).forEach(key => keys[key] = false); joy.x = joy.y = 0; }
   });
+  $('parkReportSubject').onfocus = () => {
+    const select = $('parkReportSubject'), selected = select.value;
+    select.replaceChildren(new Option('General concern', ''));
+    for (const [id, player] of others) select.add(new Option(`${player.userData.name} (player ${id})`, String(id)));
+    if ([...select.options].some(option => option.value === selected)) select.value = selected;
+  };
+  $('parkReportForm').onsubmit = event => {
+    event.preventDefault();
+    if (ws.readyState !== 1 || myId === null) { $('parkReportStatus').textContent = 'Disconnected; report not sent.'; return; }
+    const subject = $('parkReportSubject').value;
+    ws.send(JSON.stringify({ t: 'report', subject: subject ? Number(subject) : null, description: $('parkReportDescription').value }));
+    $('parkReportStatus').textContent = 'Sending report…';
+  };
   const joy = { x: 0, y: 0 };
+  let webcamsOpen = false;
+  const webcamsSelect = $('webcamsSelect');
+  for (const view of parkCameras.views) {
+    const option = document.createElement('option');
+    option.value = view.id; option.textContent = view.label;
+    webcamsSelect.appendChild(option);
+  }
+  const cameraStatus = () => {
+    const view = parkCameras.views.find(item => item.id === webcamsSelect.value);
+    $('webcamsStatus').textContent = view ? `Viewing ${view.label}.` : 'Camera unavailable.';
+  };
+  $('webcamsButton').style.display = 'block';
+  $('webcamsButton').onclick = () => {
+    webcamsOpen = true;
+    $('webcamsPanel').hidden = false;
+    $('webcamsButton').setAttribute('aria-expanded', 'true');
+    Object.keys(keys).forEach(key => keys[key] = false);
+    joy.x = joy.y = 0;
+    cameraStatus();
+    webcamsSelect.focus();
+  };
+  $('webcamsClose').onclick = () => {
+    webcamsOpen = false;
+    Object.keys(keys).forEach(key => keys[key] = false);
+    joy.x = joy.y = 0;
+    $('webcamsPanel').hidden = true;
+    $('webcamsButton').setAttribute('aria-expanded', 'false');
+    $('webcamsButton').focus();
+  };
+  webcamsSelect.onchange = cameraStatus;
   if ('ontouchstart' in window) {
     const j = $('joy'), n = $('nub'); j.style.display = 'block';
     const upd = t => { const r = j.getBoundingClientRect(); let x = (t.clientX - r.left - 60) / 60, y = (t.clientY - r.top - 60) / 60; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } joy.x = x; joy.y = y; n.style.left = 35 + x * 35 + 'px'; n.style.top = 35 + y * 35 + 'px'; };
@@ -786,7 +947,7 @@ function start(name, models) {
   // drag to orbit the camera, wheel to zoom
   let camYaw = 0, camDist = 8, dragging = false, lastX = 0;
   const cv = renderer.domElement;
-  cv.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; });
+  cv.addEventListener('pointerdown', e => { if (!webcamsOpen) { dragging = true; lastX = e.clientX; } });
   addEventListener('pointerup', () => dragging = false);
   addEventListener('pointermove', e => { if (dragging) { camYaw -= (e.clientX - lastX) * 0.006; lastX = e.clientX; } });
   cv.addEventListener('wheel', e => { camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.01, 4, 16); });
@@ -799,12 +960,13 @@ function start(name, models) {
   const clock = new THREE.Clock(); let sent = 0, lastEyeReflection = -Infinity;
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+    const date = new Date(), clockMin = localClockMinutes(date);
     const breeze = (weather === 'rain' ? 2.8 : 1.2) * (0.8 + 0.2 * Math.sin(t * 0.7));
     const hair = { dt, rain: weather === 'rain', windX: breeze, windZ: breeze * 0.35, obstacles, groundHeight: heightAt };
     let dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x;
     let dz = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0) + joy.y;
     const now = performance.now(), len = Math.hypot(dx, dz), moving = len > 0.05;
-    const frozen = meDown || now < lockUntil || !!riding || armband.isOpen();
+    const frozen = meDown || now < lockUntil || !!riding || armband.isOpen() || webcamsOpen;
     if (frozen) { dx = dz = 0; }
     if (meDown && activity && !riding) cancelActivity();
     if (moving && activity && !riding && !['crawl', 'climb'].includes(activity)) cancelActivity();
@@ -847,6 +1009,11 @@ function start(name, models) {
       const px = me.position.x, pz = me.position.z;
       me.position.x = THREE.MathUtils.clamp(px + wx * speedNow * dt, -75, 75);
       me.position.z = THREE.MathUtils.clamp(pz + wz * speedNow * dt, -75, 75);
+      if (!parkEntrance.isOpen(date) && pz >= parkEntrance.gateZ &&
+          me.position.z < parkEntrance.gateZ && Math.abs(px) <= 4.8) {
+        me.position.z = parkEntrance.gateZ + 0.18;
+        $('hud').textContent = 'The park is closed and the entrance is monitored. You can still exit through the gate.';
+      }
       const bx = me.position.x, bz = me.position.z;
       collide(me.position);
       if (sprinting && Math.hypot(me.position.x - bx, me.position.z - bz) > 0.1 && Math.random() < tripChance(stats) * dt * 10 && vitals.trip()) { speedNow *= 0.3; $('hud').textContent = 'You stumbled over an obstacle!'; }
@@ -878,11 +1045,14 @@ function start(name, models) {
     const floorY = heightAt(me.position.x, me.position.z) + (meDown ? 0.25 : 0);
     if (!riding && activity !== 'climb') { vy -= 18 * dt; me.position.y = Math.max(floorY, me.position.y + vy * dt); if (me.position.y === floorY) vy = 0; }
     nature.update(t, me.position, dev.reduceMotion);
+    midwayAvenue.update(t, me.position);
+    parkEntry.update(t, me.position);
+    mascot.update(t, dev.reduceMotion);
     const grounded = me.position.y - floorY < 0.05;
     stab = balanceFor({ slope: slopeNow, wet: weather === 'rain', mud: mudNow, load: carried ? Math.min(1, carried.userData.w / (stats.carryKg || 20)) : 0, hurt: meHurt, tired: vitals.tired ? 1 : 0, sprint: sprinting, agility: avatar.agility, level: avatar.level });
     if (moving && !frozen && grounded && Math.random() < stumbleRate(stab) * dt && vitals.trip()) { speedNow *= 0.3; $('hud').textContent = mudNow ? 'You slipped in the mud!' : 'You lost your footing on the slope!'; }
     const q = gov.sample(dt); if (q != null) applyQuality(q);
-    { const gp = pollGamepad(); if (gp && !armband.isOpen()) { joy.x = gp.x; joy.y = gp.y; camYaw -= gp.cam * dt * 2.5; keys.shift = gp.sprint; if (gp.jump) jump(); if (gp.grab) toggleCarry(); if (gp.wave) doEmote('wave'); if (gp.emotes) doEmote('cheer'); } }
+    { const gp = pollGamepad(); if (gp && !armband.isOpen() && !webcamsOpen) { joy.x = gp.x; joy.y = gp.y; camYaw -= gp.cam * dt * 2.5; keys.shift = gp.sprint; if (gp.jump) jump(); if (gp.grab) toggleCarry(); if (gp.wave) doEmote('wave'); if (gp.emotes) doEmote('cheer'); } }
     if (moving && !frozen) meEmote = null;
 
     // social awareness: look at / greet the nearest player, wander gaze when distracted
@@ -994,7 +1164,14 @@ function start(name, models) {
     camera.position.lerp(new THREE.Vector3(me.position.x + Math.sin(camYaw) * camDist, me.position.y + 4.5 * camDist / 8 + 0.5, me.position.z + Math.cos(camYaw) * camDist), 0.15);
     camera.lookAt(me.position.x, me.position.y + 1.3 * (me.userData.top || 2) / 2, me.position.z);
     if (t - lastEyeReflection >= (lite ? 12 : 5)) { eyeReflections.update(me); lastEyeReflection = t; }
-    skyDome.update({ clockMin, weather, dt, t, reduceMotion: dev.reduceMotion, lite, camera, light: sun });
-    renderer.render(scene, camera);
+    parkEntrance.update(date, dt, me.position, {
+      active: mascot.group.userData.appearance === 'parade',
+      position: mascot.group.position
+    });
+    const selectedView = webcamsOpen ? parkCameras.views.find(view => view.id === webcamsSelect.value) : null;
+    const renderCamera = selectedView?.camera || camera;
+    skyDome.update({ clockMin, weather, dt, t, reduceMotion: dev.reduceMotion, lite, camera: renderCamera, light: sun, date: date.getTime() });
+    if (selectedView) renderCameraView(renderer, scene, renderCamera, [me, ...others.values(), ...Array.from(npcs.values(), npc => npc.g)]);
+    else renderer.render(scene, camera);
   });
 }

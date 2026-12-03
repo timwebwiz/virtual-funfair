@@ -10,13 +10,22 @@ import { LANGS } from './culture.js';
 import { ACTIVITIES, RIDES, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance } from './public/activities.js';
 import { createAccounts } from './accounts.js';
 import { PARK_AREAS } from './public/park-passes.js';
+import { createNewsletterHandler, notificationConfig, openNotificationStore, smtpTransport } from './newsletters.js';
+import { openModeration } from './moderation.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.as': 'text/plain', '.json': 'application/json', '.css': 'text/css' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.as': 'text/plain', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml' };
 
 const accounts = createAccounts();
+const moderation = openModeration();
+const mailConfig = process.env.SMTP_HOST ? notificationConfig() : null;
+const notificationDb = mailConfig ? openNotificationStore() : null;
+const newsletter = createNewsletterHandler({
+  db: notificationDb, config: mailConfig, mailer: mailConfig ? smtpTransport(mailConfig) : null
+});
 const ENTRANCE = { id: 'entrance', label: 'Park entrance', x: 0, z: 26 };
 const server = http.createServer(async (req, res) => {
+  if (await newsletter(req, res)) return;
   if (await accounts.handle(req, res)) return;
   let url = decodeURIComponent(req.url.split('?')[0]);
   let file;
@@ -32,6 +41,7 @@ const server = http.createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ server, maxPayload: 512 * 1024 });
 const players = new Map(); // id -> {name, avatar, x, z, ry, ws}
+const reportRates = new Map();
 let nextId = 1;
 const world = new World(players, m => broadcast(m));
 const crates = world.crates;
@@ -39,7 +49,22 @@ let lastNpcIds = '';
 
 const send = (ws, m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
 const broadcast = (m, except) => wss.clients.forEach(c => c !== except && send(c, m));
-const publicPlayer = ({ ws: _ws, userId: _userId, guestPasses: _guestPasses, ...player }) => player;
+const publicPlayer = ({ ws: _ws, userId: _userId, sessionKey: _sessionKey, guestPasses: _guestPasses, warningId: _warningId, ...player }) => player;
+function enforceRestriction(ws, userId) {
+  const restriction = userId && moderation.restriction(userId);
+  if (!restriction) return false;
+  const text = restriction.kind === 'ban' ? 'This account is banned from the park.' : `This account is suspended until ${new Date(restriction.expires).toISOString()}.`;
+  send(ws, { t: 'moderation', text });
+  ws.close(1008, text);
+  return true;
+}
+function notifyWarning(p) {
+  const warning = p.userId && moderation.latestWarning(p.userId);
+  if (warning && p.warningId !== warning.id) {
+    p.warningId = warning.id;
+    send(p.ws, { t: 'note', text: `Park rule warning: ${warning.reason}` });
+  }
+}
 const MOODS = ['neutral', 'happy', 'excited', 'surprised', 'sad', 'angry', 'tired', 'nervous'];
 const EMOTES = ['wave', 'bow', 'namaste', 'handshake', 'cheer', 'dance', 'point', 'shrug', 'nod', 'stretch', 'belly', 'shakeHead', 'fist', 'beckon', 'clap'];
 const trait = v => Math.round(Math.min(10, Math.max(1, Number(v) || 5)));
@@ -84,6 +109,10 @@ const canUseRideSupport = (p, key) => {
 };
 
 wss.on('connection', (ws, req) => {
+  const allowedOrigins = process.env.PUBLIC_ORIGIN ? [process.env.PUBLIC_ORIGIN] : [`http://${req.headers.host}`, `https://${req.headers.host}`];
+  if (req.headers.origin && !allowedOrigins.includes(req.headers.origin)) {
+    ws.close(1008, 'Invalid origin'); return;
+  }
   const id = nextId++;
   ws.id = id;
   ws.on('message', (raw, isBinary) => {
@@ -100,13 +129,50 @@ wss.on('connection', (ws, req) => {
     }
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'join') {
+      if (players.has(id)) return;
       const userId = accounts.userIdFromRequest(req);
+      if (enforceRestriction(ws, userId)) return;
       const savedArea = userId && accounts.currentArea(userId);
       const area = PARK_AREAS.find(item => item.id === savedArea && accounts.hasAreaAccess(userId, item.id)) || ENTRANCE;
-      const p = { id, name: String(m.name || 'Guest').slice(0, 20), avatar: cleanAvatar(m.avatar), dev: DEVICES.includes(m.dev) ? m.dev : 'keyboard', x: area.x, z: area.z, ry: 0, area: area.id, userId, guestPasses: userId ? null : [{ kind: 'area', area: null }, { kind: 'full', area: null }], ws };
+      const p = { id, name: String(m.name || 'Guest').slice(0, 20), avatar: cleanAvatar(m.avatar), dev: DEVICES.includes(m.dev) ? m.dev : 'keyboard', x: area.x, z: area.z, ry: 0, area: area.id, userId, sessionKey: userId ? accounts.sessionFromRequest(req) : null, guestPasses: userId ? null : [{ kind: 'area', area: null }, { kind: 'full', area: null }], ws };
       players.set(id, p);
       send(ws, { t: 'welcome', id, players: [...players.values()].map(publicPlayer), npcs: world.roster(), stations: world.stationList(), obstacles: OBSTACLES, crates: crates.snapshot(), pad: PAD });
       broadcast({ t: 'join', player: publicPlayer(p) }, ws);
+      notifyWarning(p);
+    } else if (m.t === 'account-auth' && players.has(id)) {
+      const session = accounts.consumeParkTicket(m.ticket);
+      if (!session) { send(ws, { t: 'note', text: 'Account verification failed; reconnect to play signed in.' }); return; }
+      if (enforceRestriction(ws, session.userId)) return;
+      const p = players.get(id);
+      p.userId = session.userId; p.sessionKey = session.session; p.guestPasses = null; p.warningId = null;
+      notifyWarning(p);
+    } else if (m.t === 'account-logout' && players.has(id)) {
+      const p = players.get(id);
+      if (!p.userId) return;
+      if (accounts.sessionIsValid(p.sessionKey, p.userId)) {
+        send(ws, { t: 'note', text: 'Sign out of your account before switching to guest play.' }); return;
+      }
+      p.userId = null; p.sessionKey = null; p.warningId = null;
+      p.guestPasses = [{ kind: 'area', area: null }, { kind: 'full', area: null }];
+    } else if (m.t === 'report' && players.has(id)) {
+      const p = players.get(id), now = Date.now();
+      const source = req.socket.remoteAddress || 'unknown';
+      for (const [key, until] of reportRates) if (until <= now) reportRates.delete(key);
+      if (reportRates.has(source)) { send(ws, { t: 'report-result', text: 'Please wait a minute before sending another report.' }); return; }
+      if (typeof m.description !== 'string' || !m.description.trim() || m.description.length > 500) {
+        send(ws, { t: 'report-result', text: 'Describe the concern in 1–500 characters.' }); return;
+      }
+      const subject = m.subject === null ? null : players.get(m.subject);
+      if (m.subject !== null && (!Number.isSafeInteger(m.subject) || !subject)) {
+        send(ws, { t: 'report-result', text: 'That player is no longer in the park. Select another player or report a general concern.' }); return;
+      }
+      try { moderation.report(p.userId, subject, m.description.trim()); }
+      catch (error) {
+        console.error('Unable to save park report:', error);
+        send(ws, { t: 'report-result', text: 'Report could not be saved. Please try again later.' }); return;
+      }
+      reportRates.set(source, now + 60000);
+      send(ws, { t: 'report-result', text: 'Report saved for operator review. No immediate response is guaranteed.' });
     } else if (m.t === 'voice' && players.has(id) && typeof m.enabled === 'boolean') {
       ws.voice = m.enabled;
     } else if (m.t === 'voicePose' && players.has(id) && ws.voice) {
@@ -237,7 +303,14 @@ wss.on('connection', (ws, req) => {
       const c = crates.drop(players.get(id));
       if (c) broadcast({ t: 'carry', id: c.id, by: null, x: c.x, z: c.z });
     } else if (m.t === 'act' && players.has(id) && ['shout', 'faint', 'hurt', 'critical', 'litter', 'maint'].includes(m.a)) {
-      world.playerAction(players.get(id), m.a);
+      const p = players.get(id), result = world.playerAction(p, m.a);
+      if (m.a === 'litter' && result) {
+        if (p.userId) {
+          try { p.warningId = Number(moderation.action(p.userId, 'warning', 'Do not litter in the park.')); }
+          catch (error) { console.error('Unable to record park warning:', error); }
+        }
+        send(ws, { t: 'note', text: 'Park rule warning: Do not litter in the park.' });
+      }
     } else if (m.t === 'chat' && players.has(id)) {
       broadcast({ t: 'chat', id, text: String(m.text).slice(0, 120) });
     }
@@ -258,6 +331,12 @@ setInterval(() => {
   if (ids !== lastNpcIds) { lastNpcIds = ids; broadcast({ t: 'roster', npcs: world.roster(), stations: world.stationList() }); }
   broadcast(world.snapshot());
 }, 100);
+
+setInterval(() => {
+  for (const p of players.values()) {
+    if (p.userId && !enforceRestriction(p.ws, p.userId)) notifyWarning(p);
+  }
+}, 1000);
 
 const port = process.env.PORT || 3000;
 server.listen(port, () => console.log(`Virtual Funfair on http://localhost:${server.address().port}`));

@@ -1,4 +1,6 @@
 import { RIDE_PERIMETERS, LADDER } from './activities.js';
+import { ENTRANCE_FLOW, MIDWAY_AVENUE, MIDWAY_OBSTACLES } from './midway-layout.js';
+import { STATIONS } from './park-layout.js';
 import { MUD } from './terrain.js';
 
 export const POND = { x: -53, z: 21, r: 2.8 };
@@ -23,9 +25,15 @@ export const NATURE_FEATURES = [
 export function isGrassy(x, z) {
   const r = Math.hypot(x, z);
   if (r < 24 || r > 77) return false;
+  if (Math.abs(x) <= 17 && z >= 26.5 && z <= 44.5) return false;
+  if (Math.abs(x - ENTRANCE_FLOW.dropOff.x) <= 3 && Math.abs(z - ENTRANCE_FLOW.dropOff.z) <= 4.5) return false;
+  if (Math.abs(x - ENTRANCE_FLOW.pickUp.x) <= 3 && Math.abs(z - ENTRANCE_FLOW.pickUp.z) <= 4.5) return false;
+  if (Math.abs(x - MIDWAY_AVENUE.x) < MIDWAY_AVENUE.width / 2 + 0.5 && z >= MIDWAY_AVENUE.north && z <= MIDWAY_AVENUE.south) return false;
+  if (MIDWAY_OBSTACLES.some(o => Math.abs(x - o.x) < o.halfWidth + 0.5 && Math.abs(z - o.z) < o.halfDepth + 0.5)) return false;
   if (RIDE_PERIMETERS.some(p => Math.abs(x - p.x) < p.halfWidth + 2 && Math.abs(z - p.z) < p.halfDepth + 2)) return false;
   if (Math.abs(x - 45) < 9 && Math.abs(z - 45) < 9) return false;
   if (Math.abs(x + 45) < 8 && Math.abs(z - 45) < 8) return false;
+  if (STATIONS.some(s => Math.abs(x - s.x) < 3.5 && Math.abs(z - s.z) < 3)) return false;
   if (Math.hypot(x - 30, z - 38) < 5 || Math.hypot(x - LADDER.x, z - LADDER.z) < 3) return false;
   if (MUD.some(o => Math.hypot(x - o.x, z - o.z) < o.r + 0.5)) return false;
   return Math.hypot(x - POND.x, z - POND.z) >= POND.r + 0.8;

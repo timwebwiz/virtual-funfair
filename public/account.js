@@ -1,6 +1,6 @@
 import { PARK_AREAS } from './park-passes.js';
 
-export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave, enterArea }) {
+export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave, enterArea, onAccountChange = () => {} }) {
   const $ = id => document.getElementById(id);
   let email = null, revision = 0, pending = null, busy = false, syncing = false, generation = 0;
   const status = text => { $('accountStatus').textContent = text; };
@@ -59,6 +59,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
   async function adopt(data) {
     if (email && email !== data.email) replace(null);
     generation++; pending = null; email = data.email; accountUI();
+    onAccountChange(true);
     if (data.state) useServer(data);
     else {
       revision = 0; showBalances(data); showDailyRewards(data); showPasses(data);
@@ -122,6 +123,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
     if (busy) return; busy = true;
     try {
       await request('/api/logout', { method: 'POST' });
+      onAccountChange(false);
       generation++; email = null; pending = null; accountUI(); replace(null); status('Signed out. Anonymous armband restored.');
     } catch (error) { status(error.message); }
     finally { busy = false; }

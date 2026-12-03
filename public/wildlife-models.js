@@ -24,8 +24,8 @@ function buildModels(runtime, script, kinds, validGroup, validColor) {
 
 export const buildWildlifeModels = (runtime, script) => buildModels(runtime, script, [0, 1, 2], (kind, group) => kind === 2 || group === 0, (_, color) => color >= 0 && color <= 5);
 export const buildParkDetails = (runtime, script) => {
-  const [grass, tree, water, avatar, wheel, carousel] = buildModels(runtime, script, [0, 1, 2, 3, 4, 5], (_, group) => group === 0, (kind, color) => color >= 0 && color <= [2, 3, 1, 1, 1, 1][kind]);
-  return { grass, tree, water, avatar, wheel, carousel };
+  const [grass, tree, water, avatar, wheel, carousel, mascotBody, mascotWing, entrance] = buildModels(runtime, script, [0, 1, 2, 3, 4, 5, 6, 7, 8], (_, group) => group === 0, (kind, color) => color >= 0 && color <= [2, 3, 1, 1, 1, 1, 1, 1, 2][kind]);
+  return { grass, tree, water, avatar, wheel, carousel, mascot: { body: mascotBody, wing: mascotWing }, entrance };
 };
 
 export async function loadWildlifeModels() {

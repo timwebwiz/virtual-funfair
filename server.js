@@ -12,6 +12,7 @@ import { createAccounts } from './accounts.js';
 import { PARK_AREAS } from './public/park-passes.js';
 import { createNewsletterHandler, notificationConfig, openNotificationStore, smtpTransport } from './newsletters.js';
 import { openModeration } from './moderation.js';
+import { FACIAL_HAIR_OPTIONS } from './public/facial-hair-options.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.as': 'text/plain', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.css': 'text/css', '.svg': 'image/svg+xml' };
@@ -72,7 +73,7 @@ function cleanState(s) {
   s = s && typeof s === 'object' ? s : {};
   return { m: MOODS.includes(s.m) ? s.m : 'neutral', tr: Math.min(1, Math.max(0, Number(s.tr) || 0)), tp: ['cold', 'hot'].includes(s.tp) ? s.tp : '', pu: !!s.pu, sp: !!s.sp, jp: !!s.jp, st: Math.min(1, Math.max(0, Number(s.st) || 0)), lk: Math.min(1.2, Math.max(-1.2, Number(s.lk) || 0)), fc: FOCUS.includes(s.fc) ? s.fc : 'focused', activity: ACTIVITIES.includes(s.activity) ? s.activity : '' };
 }
-const OPT = { hairStyle: ['short', 'long', 'bun', 'mohawk', 'ponytail', 'curly', 'bald'], shirtStyle: ['short', 'long', 'hoodie'], pantsStyle: ['long', 'shorts'], hat: ['none', 'cap', 'beanie', 'tophat'], glasses: ['none', 'round', 'shades'], skullShape: ['round', 'oval', 'wide'], chinShape: ['round', 'pointed', 'square'], earShape: ['rounded', 'attached', 'pointed'], nose: ['none', 'small', 'wide', 'straight', 'upturned'], faceFeature: ['none', 'freckles', 'beard'], walkStyle: ['standard', 'relaxed', 'energetic'], idleGesture: ['auto', 'none', ...EMOTES], culture: ['wave', 'bow', 'namaste', 'handshake', 'nod'], interest: ['thrill', 'food', 'games', 'relaxing'], lang: LANGS, formal: ['casual', 'formal'], space: ['normal', 'close', 'wide'] };
+const OPT = { hairStyle: ['short', 'long', 'bun', 'mohawk', 'ponytail', 'curly', 'bald'], ...FACIAL_HAIR_OPTIONS, shirtStyle: ['short', 'long', 'hoodie'], pantsStyle: ['long', 'shorts'], hat: ['none', 'cap', 'beanie', 'tophat'], glasses: ['none', 'round', 'shades'], skullShape: ['round', 'oval', 'wide'], chinShape: ['round', 'pointed', 'square'], earShape: ['rounded', 'attached', 'pointed'], nose: ['none', 'small', 'wide', 'straight', 'upturned'], faceFeature: ['none', 'freckles', 'beard'], walkStyle: ['standard', 'relaxed', 'energetic'], idleGesture: ['auto', 'none', ...EMOTES], culture: ['wave', 'bow', 'namaste', 'handshake', 'nod'], interest: ['thrill', 'food', 'games', 'relaxing'], lang: LANGS, formal: ['casual', 'formal'], space: ['normal', 'close', 'wide'] };
 const DEVICES = ['keyboard', 'touch', 'gamepad'];
 const FOCUS = ['focused', 'distracted', 'chatting', 'overloaded'];
 const hex = v => (/^#[0-9a-f]{6}$/i.test(v) ? v : '#888888');

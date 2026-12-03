@@ -2,12 +2,40 @@ import { PARK_AREAS } from './park-passes.js';
 
 export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave, enterArea, onAccountChange = () => {} }) {
   const $ = id => document.getElementById(id);
-  let email = null, revision = 0, pending = null, busy = false, syncing = false, generation = 0;
-  const status = text => { $('accountStatus').textContent = text; };
+  let email = null, accountLabel = null, revision = 0, pending = null, busy = false, syncing = false, generation = 0;
+  const authResult = new URL(location.href).searchParams.get('auth');
+  const authNotices = {
+    linked: 'Sign-in provider linked to this account.',
+    'already-linked': 'That sign-in provider is already linked to this account.',
+    'provider-in-use': 'That provider is linked to a different account. Sign in to that account to link it here.',
+    'login-required': 'Sign in before linking a provider.',
+    'provider-unavailable': 'That sign-in provider is not configured.',
+    'rate-limited': 'Too many sign-in attempts. Try again later.',
+    cancelled: 'Provider sign-in was cancelled.',
+    failed: 'Provider sign-in failed. Try again.'
+  };
+  let authNotice = authNotices[authResult] || null;
+  if (authResult) history.replaceState(null, '', location.pathname + location.hash);
+  const status = text => { $('accountStatus').textContent = authNotice || text; authNotice = null; };
   const areaLabel = id => PARK_AREAS.find(area => area.id === id)?.label || id;
+  const providerLabels = { microsoft: 'Microsoft', google: 'Google', facebook: 'Facebook', twitch: 'Twitch' };
+  const providerArea = document.createElement('div');
+  providerArea.hidden = true;
+  providerArea.setAttribute('role', 'group');
+  providerArea.setAttribute('aria-label', 'Third-party sign-in');
+  const providerPrompt = document.createElement('p');
+  providerArea.append(providerPrompt);
+  const providerLinks = document.createElement('div');
+  providerArea.append(providerLinks);
+  $('accountForm').after(providerArea);
   const accountUI = () => {
     $('accountForm').hidden = !!email;
     $('accountLogout').hidden = !email;
+    providerPrompt.textContent = email ? 'Link a sign-in provider to this account:' : 'Or sign in with:';
+    for (const link of providerLinks.querySelectorAll('a')) {
+      link.href = `/auth/${link.dataset.provider}${email ? '/link' : ''}`;
+      link.textContent = email ? `Link ${providerLabels[link.dataset.provider]}` : `Continue with ${providerLabels[link.dataset.provider]}`;
+    }
     document.querySelectorAll('[data-checkout]').forEach(button => { button.disabled = !email; });
     document.querySelectorAll('[data-pass-buy]').forEach(button => { button.disabled = !email; });
     $('exchangeTokens').disabled = !email;
@@ -58,14 +86,14 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
   }
   async function adopt(data) {
     if (email && email !== data.email) replace(null);
-    generation++; pending = null; email = data.email; accountUI();
+    generation++; pending = null; email = data.email; accountLabel = data.accountLabel; accountUI();
     onAccountChange(true);
     if (data.state) useServer(data);
     else {
       revision = 0; showBalances(data); showDailyRewards(data); showPasses(data);
       pending = snapshot(); await flush();
     }
-    status(`Signed in as ${email}. Armband sync enabled.`);
+    status(`Signed in as ${accountLabel || email}. Armband sync enabled.`);
   }
   async function flush() {
     if (syncing || !email || !pending) return;
@@ -80,13 +108,13 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
       } catch (error) {
         if (version !== generation) break;
         if (error.data?.accountChanged) {
-          pending = null; generation++; email = null; accountUI(); replace(null);
+          pending = null; generation++; email = null; accountLabel = null; accountUI(); replace(null);
           status('Account changed in another tab. Refreshing account.');
         } else if (error.status === 409) {
           pending = null; revision = error.data.revision; replace(error.data.state);
           status('Another device changed your armband. Its version was loaded; please reapply your edits.');
         } else if (error.status === 401) {
-          pending = null; email = null; generation++; accountUI(); replace(null); status('Session expired. Sign in again.');
+          pending = null; email = null; accountLabel = null; generation++; accountUI(); replace(null); status('Session expired. Sign in again.');
         } else { pending = pending || state; status('Sync failed; will retry.'); }
         break;
       }
@@ -100,9 +128,9 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
       if (busy || syncing || pending) return;
       if (email !== data.email) await adopt(data);
       else if (data.revision !== revision) { useServer(data); status('Armband refreshed from your account.'); }
-      else { showBalances(data); showDailyRewards(data); showPasses(data); }
+      else { accountLabel = data.accountLabel; showBalances(data); showDailyRewards(data); showPasses(data); }
     } catch (error) {
-      if (error.status === 401 && email) { generation++; email = null; pending = null; replace(null); accountUI(); status('Session expired. Sign in again.'); }
+      if (error.status === 401 && email) { generation++; email = null; accountLabel = null; pending = null; replace(null); accountUI(); status('Session expired. Sign in again.'); }
       else if (!email) status(error.status === 401 ? 'Sign in to sync your armband.' : 'Accounts unavailable. Anonymous play still works.');
     }
   }
@@ -119,12 +147,27 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
   }
   $('accountForm').onsubmit = event => { event.preventDefault(); authenticate('login'); };
   $('accountRegister').onclick = () => authenticate('register');
+  async function loadOAuthProviders() {
+    try {
+      const { providers } = await request('/api/providers');
+      providerLinks.replaceChildren(...providers.filter(provider => providerLabels[provider]).map(provider => {
+        const link = document.createElement('a');
+        link.dataset.provider = provider;
+        link.href = `/auth/${provider}`;
+        link.textContent = `Continue with ${providerLabels[provider]}`;
+        link.style.marginRight = '0.75em';
+        return link;
+      }));
+      providerArea.hidden = !providerLinks.childElementCount;
+      accountUI();
+    } catch (error) { status('Sign-in providers are unavailable.'); }
+  }
   $('accountLogout').onclick = async () => {
     if (busy) return; busy = true;
     try {
       await request('/api/logout', { method: 'POST' });
       onAccountChange(false);
-      generation++; email = null; pending = null; accountUI(); replace(null); status('Signed out. Anonymous armband restored.');
+      generation++; email = null; accountLabel = null; pending = null; accountUI(); replace(null); status('Signed out. Anonymous armband restored.');
     } catch (error) { status(error.message); }
     finally { busy = false; }
   };
@@ -183,6 +226,6 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
     history.replaceState(null, '', location.pathname + location.hash);
     $('checkoutStatus').textContent = result === 'cancelled' ? 'Checkout cancelled; no purchase was added.' : 'Checkout returned. Your balance updates after Stripe confirms payment; this may take a little time.';
   }
-  refresh(); setInterval(refresh, 10000);
+  loadOAuthProviders(); refresh(); setInterval(refresh, 10000);
   return { save() { if (email) { demoBalanceSave(); pending = snapshot(); flush(); } else anonymousSave(); } };
 }

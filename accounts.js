@@ -11,6 +11,40 @@ const scrypt = promisify(scryptCallback);
 const hash = value => createHash('sha256').update(value).digest('hex');
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_BODY = 128 * 1024;
+const SOCIAL_EMAIL_SUFFIX = '@accounts.virtual-funfair.invalid';
+const OAUTH_PROVIDERS = {
+  microsoft: {
+    label: 'Microsoft',
+    authorize: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+    token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
+    userInfo: 'https://graph.microsoft.com/oidc/userinfo',
+    scope: 'openid profile email',
+    pkce: true
+  },
+  google: {
+    label: 'Google',
+    authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
+    token: 'https://oauth2.googleapis.com/token',
+    userInfo: 'https://openidconnect.googleapis.com/v1/userinfo',
+    scope: 'openid email profile',
+    pkce: true
+  },
+  facebook: {
+    label: 'Facebook',
+    authorize: `https://www.facebook.com/${process.env.FACEBOOK_GRAPH_VERSION || 'v27.0'}/dialog/oauth`,
+    token: `https://graph.facebook.com/${process.env.FACEBOOK_GRAPH_VERSION || 'v27.0'}/oauth/access_token`,
+    userInfo: `https://graph.facebook.com/${process.env.FACEBOOK_GRAPH_VERSION || 'v27.0'}/me?fields=id,name`,
+    scope: 'public_profile'
+  },
+  twitch: {
+    label: 'Twitch',
+    authorize: 'https://id.twitch.tv/oauth2/authorize',
+    token: 'https://id.twitch.tv/oauth2/token',
+    userInfo: 'https://id.twitch.tv/oauth2/userinfo',
+    scope: 'openid',
+    pkce: true
+  }
+};
 const PRODUCTS = {
   tokens_200_usd_500: { name: '200 virtual funfair tokens', amount: 500, kind: 'tokens', quantity: 200 },
   tickets_10_usd_500: { name: '10 virtual funfair tickets', amount: 500, kind: 'tickets', quantity: 10 },
@@ -50,7 +84,15 @@ function parseOrigin(value) {
   if (!['http:', 'https:'].includes(url.protocol) || url.origin !== value || url.username || url.password) throw new Error('PUBLIC_ORIGIN must be an http(s) origin without a trailing slash');
   return url;
 }
-export function createAccounts({ dataDir = process.env.DATA_DIR || './data', publicOrigin = process.env.PUBLIC_ORIGIN, stripeKey = process.env.STRIPE_SECRET_KEY, webhookSecret = process.env.STRIPE_WEBHOOK_SECRET, allowLive = process.env.ALLOW_STRIPE_LIVE === 'true', stripe: injectedStripe } = {}) {
+function oauthConfigFromEnv() {
+  return {
+    microsoft: { clientId: process.env.MICROSOFT_CLIENT_ID, clientSecret: process.env.MICROSOFT_CLIENT_SECRET },
+    google: { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET },
+    facebook: { clientId: process.env.FACEBOOK_APP_ID, clientSecret: process.env.FACEBOOK_APP_SECRET },
+    twitch: { clientId: process.env.TWITCH_CLIENT_ID, clientSecret: process.env.TWITCH_CLIENT_SECRET }
+  };
+}
+export function createAccounts({ dataDir = process.env.DATA_DIR || './data', publicOrigin = process.env.PUBLIC_ORIGIN, stripeKey = process.env.STRIPE_SECRET_KEY, webhookSecret = process.env.STRIPE_WEBHOOK_SECRET, allowLive = process.env.ALLOW_STRIPE_LIVE === 'true', stripe: injectedStripe, oauthConfig = oauthConfigFromEnv(), oauthFetch = fetch } = {}) {
   const origin = parseOrigin(publicOrigin);
   if (stripeKey && !/^sk_(test|live)_/.test(stripeKey)) throw new Error('Invalid Stripe secret key');
   if (stripeKey?.startsWith('sk_live_') && !allowLive) throw new Error('Live Stripe keys require ALLOW_STRIPE_LIVE=true');
@@ -61,6 +103,8 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS oauth_identities (provider TEXT NOT NULL, subject TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), display_name TEXT NOT NULL, PRIMARY KEY(provider, subject));
+    CREATE TABLE IF NOT EXISTS oauth_states (state_hash TEXT PRIMARY KEY, provider TEXT NOT NULL, verifier TEXT, user_id INTEGER REFERENCES users(id), session_hash TEXT, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS armband_states (user_id INTEGER PRIMARY KEY REFERENCES users(id), state TEXT NOT NULL, revision INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS checkout_sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id));
     CREATE TABLE IF NOT EXISTS checkout_products (session_id TEXT PRIMARY KEY REFERENCES checkout_sessions(id), sku TEXT NOT NULL);
@@ -76,6 +120,18 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
   const q = sql => db.prepare(sql);
   const rates = new Map();
   const parkTickets = new Map();
+  const configuredProviders = Object.keys(OAUTH_PROVIDERS).filter(provider => {
+    const config = oauthConfig[provider];
+    return typeof config?.clientId === 'string' && config.clientId && typeof config.clientSecret === 'string' && config.clientSecret;
+  });
+  const accountInfo = user => {
+    const identity = q('SELECT provider, display_name FROM oauth_identities WHERE user_id=? ORDER BY provider LIMIT 1').get(user.id);
+    const socialOnly = user.email.endsWith(SOCIAL_EMAIL_SUFFIX);
+    return {
+      email: socialOnly ? `social-account-${user.id}` : user.email,
+      accountLabel: socialOnly ? `${identity?.display_name || OAUTH_PROVIDERS[identity?.provider]?.label || 'Social'} account` : user.email
+    };
+  };
   function rateLimit(req) {
     const now = Date.now(), key = req.socket.remoteAddress || 'unknown';
     for (const [k, v] of rates) if (v.until < now) rates.delete(k);
@@ -97,12 +153,23 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
-  function newSession(user, res) {
+  function newSession(user, res, headers = {}, redirectToPark = false) {
     ensureStarterWallet(user.id);
     const token = randomBytes(32).toString('hex');
     db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
     q('INSERT INTO sessions VALUES (?, ?, ?)').run(hash(token), user.id, Date.now() + SESSION_MS);
-    reply(res, 200, { email: user.email }, { 'Set-Cookie': cookie(token, Math.floor(SESSION_MS / 1000)) });
+    const extraCookies = headers['Set-Cookie'];
+    const sessionCookie = cookie(token, Math.floor(SESSION_MS / 1000));
+    const responseHeaders = {
+      ...headers,
+      'Set-Cookie': extraCookies ? [sessionCookie, ...(Array.isArray(extraCookies) ? extraCookies : [extraCookies])] : sessionCookie
+    };
+    if (redirectToPark) {
+      const target = new URL('/', origin);
+      target.searchParams.set('auth', 'success');
+      res.writeHead(303, { Location: target.href, 'Cache-Control': 'no-store', ...responseHeaders });
+      res.end();
+    } else reply(res, 200, accountInfo(user), responseHeaders);
   }
   const balance = id => q(`SELECT COALESCE((SELECT SUM(tokens) FROM token_ledger WHERE user_id=?),0)
     + COALESCE((SELECT SUM(amount) FROM wallet_credits WHERE user_id=? AND currency='tokens'),0)
@@ -201,8 +268,143 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
   const stateFor = id => { const row = q('SELECT state, revision FROM armband_states WHERE user_id=?').get(id); return row ? { state: JSON.parse(row.state), revision: row.revision } : { state: null, revision: 0 }; };
+  const oauthCookie = (state, age) => `vf_oauth_state=${state}; HttpOnly; SameSite=Lax; Path=/auth; Max-Age=${age}${origin?.protocol === 'https:' ? '; Secure' : ''}`;
+  const oauthRedirect = (res, result, headers = {}) => {
+    const target = new URL('/', origin);
+    if (result) target.searchParams.set('auth', result);
+    res.writeHead(303, { Location: target.href, 'Cache-Control': 'no-store', ...headers });
+    res.end();
+  };
+  const oauthAccountKey = user => accountInfo(user).email;
+  async function providerProfile(provider, code, verifier) {
+    const spec = OAUTH_PROVIDERS[provider], credentials = oauthConfig[provider];
+    const redirectUri = `${origin.origin}/auth/${provider}/callback`;
+    const tokenBody = new URLSearchParams({
+      client_id: credentials.clientId,
+      client_secret: credentials.clientSecret,
+      code,
+      grant_type: 'authorization_code',
+      redirect_uri: redirectUri
+    });
+    if (spec.pkce) tokenBody.set('code_verifier', verifier);
+    const tokenResponse = await oauthFetch(spec.token, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: tokenBody,
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!tokenResponse.ok) throw new Error(`${spec.label} token exchange failed`);
+    const tokenData = await tokenResponse.json();
+    if (typeof tokenData.access_token !== 'string' || !tokenData.access_token) throw new Error(`${spec.label} did not return an access token`);
+    const userInfoResponse = await oauthFetch(spec.userInfo, {
+      headers: { Authorization: `Bearer ${tokenData.access_token}`, Accept: 'application/json' },
+      ...(provider === 'twitch' ? { headers: { Authorization: `Bearer ${tokenData.access_token}`, 'Client-Id': credentials.clientId, Accept: 'application/json' } } : {}),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!userInfoResponse.ok) throw new Error(`${spec.label} profile request failed`);
+    const profile = await userInfoResponse.json();
+    if (!profile || typeof profile !== 'object' || Array.isArray(profile)) throw new Error(`${spec.label} returned an invalid profile`);
+    const subjectValue = profile.sub ?? profile.id;
+    if ((typeof subjectValue !== 'string' && typeof subjectValue !== 'number') || !String(subjectValue)) throw new Error(`${spec.label} profile has no account identifier`);
+    const subject = String(subjectValue);
+    if (subject.length > 512) throw new Error(`${spec.label} account identifier is too long`);
+    const displayName = [profile.name, profile.preferred_username, profile.login].find(value => typeof value === 'string' && value.trim());
+    return { subject, displayName: displayName ? displayName.trim().slice(0, 100) : spec.label };
+  }
+  async function handleOAuth(req, res, url) {
+    if (!origin) { reply(res, 503, { error: 'Accounts require PUBLIC_ORIGIN configuration' }); return true; }
+    if (req.method !== 'GET') { reply(res, 405, { error: 'Method not allowed' }); return true; }
+    const callback = /^\/auth\/(microsoft|google|facebook|twitch)\/callback$/.exec(url.pathname);
+    const start = /^\/auth\/(microsoft|google|facebook|twitch)(\/link)?$/.exec(url.pathname);
+    if (!callback && !start) return false;
+    const provider = (callback || start)[1];
+    const spec = OAUTH_PROVIDERS[provider], credentials = oauthConfig[provider];
+    if (!configuredProviders.includes(provider)) {
+      if (callback) { oauthRedirect(res, 'provider-unavailable', { 'Set-Cookie': oauthCookie('', 0) }); return true; }
+      reply(res, 503, { error: `${spec.label} sign-in is not configured` }); return true;
+    }
+    if (start) {
+      if (!rateLimit(req)) { oauthRedirect(res, 'rate-limited'); return true; }
+      const link = !!start[2], user = link ? auth(req) : null;
+      if (link && !user) { oauthRedirect(res, 'login-required'); return true; }
+      const state = randomBytes(32).toString('hex');
+      const verifier = spec.pkce ? randomBytes(32).toString('base64url') : null;
+      q('DELETE FROM oauth_states WHERE expires<=?').run(Date.now());
+      q('INSERT INTO oauth_states VALUES (?, ?, ?, ?, ?, ?)').run(hash(state), provider, verifier, user?.id ?? null, user ? hash(/(?:^|;\s*)vf_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')[1]) : null, Date.now() + 10 * 60 * 1000);
+      const authorize = new URL(spec.authorize);
+      authorize.search = new URLSearchParams({
+        client_id: credentials.clientId,
+        redirect_uri: `${origin.origin}/auth/${provider}/callback`,
+        response_type: 'code',
+        scope: spec.scope,
+        state,
+        ...(verifier ? { code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' } : {})
+      }).toString();
+      res.writeHead(302, { Location: authorize.href, 'Cache-Control': 'no-store', 'Set-Cookie': oauthCookie(state, 600) });
+      res.end();
+      return true;
+    }
+    const clearCookie = { 'Set-Cookie': oauthCookie('', 0) };
+    const state = url.searchParams.get('state');
+    const cookieState = /(?:^|;\s*)vf_oauth_state=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+    if (url.searchParams.has('error')) { oauthRedirect(res, 'cancelled', clearCookie); return true; }
+    if (!state || !cookieState || state !== cookieState) { oauthRedirect(res, 'failed', clearCookie); return true; }
+    const attempt = q('SELECT * FROM oauth_states WHERE state_hash=? AND provider=? AND expires>?').get(hash(state), provider, Date.now());
+    q('DELETE FROM oauth_states WHERE state_hash=?').run(hash(state));
+    if (!attempt) { oauthRedirect(res, 'failed', clearCookie); return true; }
+    if (attempt.user_id !== null) {
+      const user = auth(req);
+      const session = /(?:^|;\s*)vf_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+      if (!user || user.id !== attempt.user_id || !session || hash(session) !== attempt.session_hash) { oauthRedirect(res, 'login-required', clearCookie); return true; }
+    }
+    try {
+      const code = url.searchParams.get('code');
+      if (!code || code.length > 4096) throw new Error('Invalid authorization code');
+      const profile = await providerProfile(provider, code, attempt.verifier);
+      const existing = q('SELECT user_id FROM oauth_identities WHERE provider=? AND subject=?').get(provider, profile.subject);
+      if (attempt.user_id !== null) {
+        if (existing && existing.user_id !== attempt.user_id) { oauthRedirect(res, 'provider-in-use', clearCookie); return true; }
+        q('INSERT OR IGNORE INTO oauth_identities VALUES (?, ?, ?, ?)').run(provider, profile.subject, attempt.user_id, profile.displayName);
+        oauthRedirect(res, existing ? 'already-linked' : 'linked', clearCookie);
+        return true;
+      }
+      let user;
+      if (existing) user = q('SELECT id,email FROM users WHERE id=?').get(existing.user_id);
+      else {
+        const salt = randomBytes(16).toString('hex');
+        const digest = randomBytes(64).toString('hex');
+        const syntheticEmail = `oauth-${provider}-${hash(profile.subject)}${SOCIAL_EMAIL_SUFFIX}`;
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const concurrent = q('SELECT user_id FROM oauth_identities WHERE provider=? AND subject=?').get(provider, profile.subject);
+          if (concurrent) user = q('SELECT id,email FROM users WHERE id=?').get(concurrent.user_id);
+          else {
+            const result = q('INSERT INTO users (email,salt,password_hash) VALUES (?,?,?)').run(syntheticEmail, salt, digest);
+            user = { id: Number(result.lastInsertRowid), email: syntheticEmail };
+            q('INSERT INTO oauth_identities VALUES (?, ?, ?, ?)').run(provider, profile.subject, user.id, profile.displayName);
+          }
+          db.exec('COMMIT');
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
+        ensureStarterPasses(user.id);
+      }
+      newSession(user, res, clearCookie, true);
+      return true;
+    } catch {
+      oauthRedirect(res, 'failed', clearCookie);
+      return true;
+    }
+  }
   async function handle(req, res) {
-    const route = new URL(req.url, 'http://localhost').pathname;
+    const requestUrl = new URL(req.url, 'http://localhost');
+    const route = requestUrl.pathname;
+    if (route.startsWith('/auth/')) {
+      try { return await handleOAuth(req, res, requestUrl); }
+      catch {
+        if (!res.headersSent) oauthRedirect(res, 'failed');
+        else res.end();
+        return true;
+      }
+    }
     if (!route.startsWith('/api/')) return false;
     try {
       if (route === '/api/stripe/webhook' && req.method === 'POST') {
@@ -233,6 +435,10 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       }
       if (!origin) { reply(res, 503, { error: 'Accounts require PUBLIC_ORIGIN configuration' }); return true; }
       if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin !== origin.origin) { reply(res, 403, { error: 'Invalid origin' }); return true; }
+      if (route === '/api/providers' && req.method === 'GET') {
+        reply(res, 200, { providers: configuredProviders });
+        return true;
+      }
       if ((route === '/api/register' || route === '/api/login') && req.method === 'POST') {
         if (!rateLimit(req)) { reply(res, 429, { error: 'Too many attempts; try later' }); return true; }
         let body; try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
@@ -264,13 +470,13 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       if (route === '/api/me' && req.method === 'GET') {
         ensureStarterWallet(user.id);
         ensureStarterPasses(user.id);
-        reply(res, 200, { email: user.email, balance: balance(user.id), ticketBalance: ticketBalance(user.id), dailyRewards: dailyRewardSummary(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
+        reply(res, 200, { ...accountInfo(user), balance: balance(user.id), ticketBalance: ticketBalance(user.id), dailyRewards: dailyRewardSummary(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
       }
       if (route === '/api/wallet/exchange' && req.method === 'POST') {
         let body;
         try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
         if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
-        if (body.email !== user.email) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
+        if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
         if (!Number.isSafeInteger(body.tickets) || body.tickets < 1 || !Number.isSafeInteger(body.tickets * 20)) {
           reply(res, 400, { error: 'Choose a whole number of tickets to exchange.' }); return true;
         }
@@ -293,7 +499,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
         let body;
         try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
         if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
-        if (body.email !== user.email) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
+        if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
         ensureStarterPasses(user.id);
         const { kind, currency } = body;
         const area = body.area;
@@ -318,7 +524,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
         let body;
         try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
         if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
-        if (body.email !== user.email) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
+        if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
         ensureStarterPasses(user.id);
         const result = travelToArea(user.id, body.area);
         const { status, error, ...data } = result;
@@ -331,7 +537,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       if (route === '/api/state' && req.method === 'PUT') {
         let body, cleaned;
         try { body = JSON.parse((await readBody(req)).toString()); cleaned = cleanState(body.state); if (!Number.isSafeInteger(body.revision) || body.revision < 0) throw new Error(); } catch { reply(res, 400, { error: 'Invalid state' }); return true; }
-        if (body.email !== user.email) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
+        if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
         const current = stateFor(user.id);
         if (current.revision !== body.revision) { reply(res, 409, { error: 'State changed on another device', ...current }); return true; }
         if (current.revision === 0) q('INSERT INTO armband_states VALUES (?,?,1)').run(user.id, JSON.stringify(cleaned));
@@ -342,7 +548,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
         if (!stripe || !webhookSecret || !stripeKey) { reply(res, 503, { error: 'Payments not configured' }); return true; }
         let body;
         try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
-        if (body.email !== user.email) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
+        if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
         const sku = body.sku === undefined ? 'tokens_200_usd_500' : body.sku;
         if (typeof sku !== 'string' || !Object.hasOwn(PRODUCTS, sku)) { reply(res, 400, { error: 'Unknown product' }); return true; }
         const product = PRODUCTS[sku];

@@ -187,3 +187,92 @@ test('pre-existing token checkout can complete after ticket upgrade', async t =>
   assert.equal(upgraded.prepare('SELECT COUNT(*) AS count FROM ticket_ledger').get().count, 0);
   upgraded.close();
 });
+
+test('OAuth providers can be linked without matching email addresses', async t => {
+  const dir = `./test/.oauth-account-data-${process.pid}`;
+  const profiles = {
+    'https://graph.microsoft.com/oidc/userinfo': { sub: 'microsoft-player-1', name: 'Microsoft Player' },
+    'https://openidconnect.googleapis.com/v1/userinfo': { sub: 'google-player-1', name: 'Park Player' },
+    'https://graph.facebook.com/v27.0/me?fields=id,name': { id: 'facebook-player-1', name: 'Facebook Player' },
+    'https://id.twitch.tv/oauth2/userinfo': { sub: 'twitch-player-1', name: 'Twitch Player' }
+  };
+  const accounts = createAccounts({
+    dataDir: dir,
+    publicOrigin: origin,
+    oauthConfig: {
+      microsoft: { clientId: 'microsoft-client', clientSecret: 'microsoft-secret' },
+      google: { clientId: 'google-client', clientSecret: 'google-secret' },
+      facebook: { clientId: 'facebook-client', clientSecret: 'facebook-secret' },
+      twitch: { clientId: 'twitch-client', clientSecret: 'twitch-secret' }
+    },
+    oauthFetch: async (url, options) => {
+      if (url.endsWith('/token') || url === 'https://graph.facebook.com/v27.0/oauth/access_token') {
+        assert.equal(options.method, 'POST');
+        if (!url.includes('facebook.com')) assert.ok(new URLSearchParams(options.body).get('code_verifier'));
+        return Response.json({ access_token: 'provider-access-token' });
+      }
+      assert.equal(options.headers.Authorization, 'Bearer provider-access-token');
+      if (url === 'https://id.twitch.tv/oauth2/userinfo') assert.equal(options.headers['Client-Id'], 'twitch-client');
+      return Response.json(profiles[url]);
+    }
+  });
+  const server = http.createServer((req, res) => accounts.handle(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); accounts.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const invalidCallback = await fetch(`${base}/auth/google/callback?code=mock-code&state=${'a'.repeat(64)}`, { redirect: 'manual' });
+  assert.equal(new URL(invalidCallback.headers.get('location')).searchParams.get('auth'), 'failed');
+  async function post(route, body, cookie) {
+    const response = await fetch(base + route, {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify(body)
+    });
+    return { status: response.status, data: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  }
+  async function authorize(provider, cookie) {
+    const start = await fetch(`${base}/auth/${provider}${cookie ? '/link' : ''}`, {
+      redirect: 'manual',
+      headers: cookie ? { cookie } : {}
+    });
+    assert.equal(start.status, 302);
+    const authorizeUrl = new URL(start.headers.get('location'));
+    const state = authorizeUrl.searchParams.get('state');
+    if (provider !== 'facebook') assert.ok(authorizeUrl.searchParams.get('code_challenge'));
+    const stateCookie = start.headers.getSetCookie().find(value => value.startsWith('vf_oauth_state=')).split(';')[0];
+    const callback = await fetch(`${base}/auth/${provider}/callback?code=mock-code&state=${state}`, {
+      redirect: 'manual',
+      headers: { cookie: [cookie, stateCookie].filter(Boolean).join('; ') }
+    });
+    assert.equal(callback.status, 303);
+    return { result: new URL(callback.headers.get('location')).searchParams.get('auth'), cookie: callback.headers.getSetCookie().find(value => value.startsWith('vf_session='))?.split(';')[0] || cookie };
+  }
+  assert.deepEqual((await (await fetch(`${base}/api/providers`)).json()).providers, ['microsoft', 'google', 'facebook', 'twitch']);
+  const registered = await post('/api/register', { email: 'player@example.com', password: 'long password' });
+  const linked = await authorize('google', registered.cookie);
+  assert.equal(linked.result, 'linked');
+  const me = await fetch(`${base}/api/me`, { headers: { cookie: registered.cookie } });
+  assert.equal((await me.json()).email, 'player@example.com');
+  await post('/api/logout', {}, registered.cookie);
+  const googleLogin = await authorize('google');
+  assert.equal(googleLogin.result, 'success');
+  const linkedLogin = await fetch(`${base}/api/me`, { headers: { cookie: googleLogin.cookie } });
+  assert.equal((await linkedLogin.json()).email, 'player@example.com');
+  const facebookLogin = await authorize('facebook');
+  assert.equal(facebookLogin.result, 'success');
+  const socialMe = await fetch(`${base}/api/me`, { headers: { cookie: facebookLogin.cookie } });
+  const socialAccount = await socialMe.json();
+  assert.match(socialAccount.email, /^social-account-/);
+  assert.equal(socialAccount.accountLabel, 'Facebook Player account');
+  assert.equal(socialAccount.balance, 100);
+  const socialState = await fetch(`${base}/api/state`, {
+    method: 'PUT',
+    headers: { origin, 'content-type': 'application/json', cookie: facebookLogin.cookie },
+    body: JSON.stringify({ email: socialAccount.email, revision: 0, state: { favorite: 'carousel' } })
+  });
+  assert.equal(socialState.status, 200);
+  const microsoftLogin = await authorize('microsoft');
+  assert.equal(microsoftLogin.result, 'success');
+  const twitchLogin = await authorize('twitch');
+  assert.equal(twitchLogin.result, 'success');
+});

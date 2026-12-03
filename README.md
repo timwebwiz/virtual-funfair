@@ -52,6 +52,8 @@ The customizer offers optional skeleton, muscle and organ previews. These are si
 
 Customize skull size and shape, chin size and shape, eye size, nose and ear sizes and shapes, shoulder and hip width, facial details, hairstyles and walking style, and select an idle gesture or disable it. Use **Face close-up** in the preview to see facial changes. Hair and accessories follow the skull shape; a selected 3-D nose also appears over a photo face. Turn off **Use photo face** to retain the uploaded photo for later without displaying it. The preview can demonstrate walking, greetings and idle gestures.
 
+Choose beard, mustache and sideburn styles and lengths independently; all use the same **Hair** color as head hair. The original beard under **Facial detail** remains available for existing avatars.
+
 Eyes have glossy corneas that reflect the nearby scene and lights, and the animated mouth has modeled lips, including on photo faces. Reflections are a periodically refreshed, low-resolution approximation shared by avatars around the local player, not individual real-time reflections.
 
 Use **Enable voice** to hear other participants, then **Turn microphone on** to transmit to everyone with voice enabled. Voice is off by default; turn the microphone or voice off to stop capture. Microphone access requires browser permission and HTTPS (or localhost). Audio is relayed through the game server, not recorded by the game, and is audible park-wide to voice-enabled players. Use headphones to limit feedback.

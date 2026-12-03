@@ -5,7 +5,7 @@ import { createEyeReflections } from './eye-reflections.js';
 import { IDLE_EMOTE } from './playerstate.js';
 
 const COLORS = [['skin', 'Skin'], ['hair', 'Hair'], ['eyes', 'Eye colour'], ['shirt', 'Top'], ['pants', 'Bottoms'], ['shoes', 'Shoes'], ['accent', 'Hat / bag colour']];
-const SELECTS = [['hairStyle', 'Hair style'], ['skullShape', 'Skull shape'], ['chinShape', 'Chin shape'], ['earShape', 'Ear shape'], ['nose', 'Nose shape'], ['faceFeature', 'Facial detail'], ['shirtStyle', 'Top style'], ['pantsStyle', 'Bottoms'], ['hat', 'Hat'], ['glasses', 'Glasses']];
+const SELECTS = [['hairStyle', 'Hair style'], ['beardStyle', 'Beard style'], ['beardLength', 'Beard length'], ['mustacheStyle', 'Mustache style'], ['mustacheLength', 'Mustache length'], ['sideburnStyle', 'Sideburn style'], ['sideburnLength', 'Sideburn length'], ['skullShape', 'Skull shape'], ['chinShape', 'Chin shape'], ['earShape', 'Ear shape'], ['nose', 'Nose shape'], ['faceFeature', 'Facial detail'], ['shirtStyle', 'Top style'], ['pantsStyle', 'Bottoms'], ['hat', 'Hat'], ['glasses', 'Glasses']];
 const PROPORTIONS = [['headSize', 'Skull size'], ['shoulders', 'Shoulder width'], ['hips', 'Hip width']];
 const FACE_SIZES = [['chinSize', 'Chin size'], ['eyeSize', 'Eye size'], ['noseSize', 'Nose size'], ['earSize', 'Ear size']];
 const TRAITS = [['strength', 'Strength'], ['agility', 'Agility'], ['endurance', 'Endurance']];
@@ -148,6 +148,7 @@ export function initCustomizer({ root, get, set, getModelDetails = () => null })
     const r = a => a[Math.floor(Math.random() * a.length)], col = () => '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
     const a = { ...get(), hair: col(), shirt: col(), pants: col(), shoes: col(), accent: col(), skin: r(['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac']) };
     for (const [k] of SELECTS) a[k] = r(OPTIONS[k]);
+    if (a.faceFeature === 'beard' && a.beardStyle !== 'none') a.faceFeature = 'none';
     a.backpack = Math.random() < 0.3; set(a); write(); rebuild();
   };
   return {

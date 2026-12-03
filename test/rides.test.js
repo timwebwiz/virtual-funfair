@@ -74,6 +74,14 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const closedEyes = nextMessage(b, m => m.t === 'avatar' && m.id === id);
   a.send(JSON.stringify({ t: 'avatar', avatar: { eyelidOpenness: 0 } }));
   assert.equal((await closedEyes).avatar.eyelidOpenness, 0);
+  const hairUpdate = nextMessage(b, m => m.t === 'avatar' && m.id === id);
+  a.send(JSON.stringify({ t: 'avatar', avatar: { hair: '#123456', beardStyle: 'goatee', beardLength: 'long', mustacheStyle: 'handlebar', mustacheLength: 'medium', sideburnStyle: 'tapered', sideburnLength: 'long' } }));
+  const facialHair = (await hairUpdate).avatar;
+  assert.deepEqual([facialHair.hair, facialHair.beardStyle, facialHair.beardLength, facialHair.mustacheStyle, facialHair.mustacheLength, facialHair.sideburnStyle, facialHair.sideburnLength], ['#123456', 'goatee', 'long', 'handlebar', 'medium', 'tapered', 'long']);
+  const invalidHairUpdate = nextMessage(b, m => m.t === 'avatar' && m.id === id);
+  a.send(JSON.stringify({ t: 'avatar', avatar: { beardStyle: 'bad', beardLength: 'bad', mustacheStyle: 'bad', mustacheLength: 'bad', sideburnStyle: 'bad', sideburnLength: 'bad' } }));
+  const invalidHair = (await invalidHairUpdate).avatar;
+  assert.deepEqual([invalidHair.beardStyle, invalidHair.beardLength, invalidHair.mustacheStyle, invalidHair.mustacheLength, invalidHair.sideburnStyle, invalidHair.sideburnLength], ['none', 'short', 'none', 'short', 'none', 'short']);
   const invalidFace = nextMessage(b, m => m.t === 'avatar' && m.id === id);
   a.send(JSON.stringify({ t: 'avatar', avatar: { skullShape: 'bad', chinShape: 'bad', nose: 'bad', chinSize: 10, eyeSize: -5, noseSize: 'bad', earShape: 'bad', earSize: 10, eyelidOpenness: 2 } }));
   const sanitized = (await invalidFace).avatar;

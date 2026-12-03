@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createHair, updateHair } from './hair.js';
 import { addModelParts } from './model-parts.js';
+import { FACIAL_HAIR_OPTIONS } from './facial-hair-options.js';
 
 // Photo -> avatar descriptor (small JSON sent to other players).
 // Extracts the face crop, skin tone, hair and clothing colours from the photo.
@@ -31,6 +32,7 @@ export function analyzePhoto(img) {
 
 export const OPTIONS = {
   hairStyle: ['short', 'long', 'bun', 'mohawk', 'ponytail', 'curly', 'bald'],
+  ...FACIAL_HAIR_OPTIONS,
   shirtStyle: ['short', 'long', 'hoodie'],
   pantsStyle: ['long', 'shorts'],
   hat: ['none', 'cap', 'beanie', 'tophat'],
@@ -57,6 +59,7 @@ export const IDLE_GESTURES = ['auto', 'none', ...Object.keys(EMOTES)];
 
 export const defaultAvatar = () => ({
   skin: '#e0ac8c', hair: '#3a2a1a', eyes: '#59402f', hairStyle: 'short', shirt: '#3b82f6', shirtStyle: 'short',
+  beardStyle: 'none', beardLength: 'short', mustacheStyle: 'none', mustacheLength: 'short', sideburnStyle: 'none', sideburnLength: 'short',
   pants: '#334155', pantsStyle: 'long', shoes: '#222222', hat: 'none', accent: '#c0392b',
   glasses: 'none', backpack: false, height: 175, build: 1, headSize: 1, shoulders: 1, hips: 1,
   skullShape: 'round', chinShape: 'round', chinSize: 1, eyeSize: 1, eyelidOpenness: 1, noseSize: 1, earShape: 'rounded', earSize: 1,
@@ -194,6 +197,35 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
     const beard = add(HI, new THREE.SphereGeometry(0.16, 24, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), hairM, 0, 1.66, 0.12);
     beard.name = 'beard'; beard.scale.set(1, 0.7, 0.8);
   }
+  const facialHair = mat(a.hair, 0.9);
+  const lengths = { short: 0, medium: 1, long: 2 };
+  if (['full', 'goatee'].includes(a.beardStyle)) {
+    const length = lengths[a.beardLength] ?? 0;
+    const beard = new THREE.Group(); beard.name = 'facialBeard'; beard.position.y = 1.66; HI.add(beard);
+    const chin = add(beard, new THREE.SphereGeometry(1, 24, 16), facialHair, 0, -0.115 - length * 0.025, 0.21);
+    chin.name = 'facialBeardChin';
+    chin.scale.set(a.beardStyle === 'full' ? 0.17 : 0.075, 0.075 + length * 0.025, 0.065);
+    if (a.beardStyle === 'full') for (const s of [-1, 1]) {
+      const cheek = add(beard, new THREE.SphereGeometry(1, 16, 12), facialHair, s * 0.145, -0.065, 0.19);
+      cheek.scale.set(0.06, 0.07, 0.045); cheek.rotation.z = s * -0.35;
+    }
+  }
+  if (['classic', 'handlebar'].includes(a.mustacheStyle)) {
+    const length = lengths[a.mustacheLength] ?? 0;
+    const mustache = new THREE.Group(); mustache.name = 'mustache'; HI.add(mustache);
+    for (const s of [-1, 1]) {
+      const lobe = add(mustache, new THREE.SphereGeometry(1, 16, 12), facialHair, s * (0.034 + length * 0.006), 1.668, 0.263);
+      lobe.scale.set(0.038 + length * 0.012, 0.012 + length * 0.003, 0.015);
+      lobe.rotation.z = s * (a.mustacheStyle === 'handlebar' ? 0.35 : -0.12);
+    }
+  }
+  if (['straight', 'tapered'].includes(a.sideburnStyle)) {
+    const length = 0.065 + (lengths[a.sideburnLength] ?? 0) * 0.04;
+    for (const s of [-1, 1]) {
+      const sideburn = add(HI, new THREE.CylinderGeometry(0.025, a.sideburnStyle === 'tapered' ? 0.008 : 0.025, length, 12), facialHair, s * 0.205, 1.76 - length / 2, 0.17);
+      sideburn.name = 'sideburn'; sideburn.scale.z = 1.5;
+    }
+  }
   add(upper, new THREE.CylinderGeometry(0.08, 0.09, 0.12), skin, 0, 1.48, 0);
 
   // hair
@@ -325,7 +357,7 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
 }
 
 const parts = g => g.userData.parts || (g.userData.parts = {
-  ...Object.fromEntries(['body', 'waist', 'headPivot', 'head', 'beard', 'armL', 'armR', 'elbowL', 'elbowR', 'handL', 'handR', 'legL', 'legR', 'kneeL', 'kneeR', 'mouth', 'upperLip', 'lowerLip', 'mouthLine', 'mouthCavity', 'browL', 'browR', 'sweat', 'eatProp', 'drinkProp'].map(n => [n, g.getObjectByName(n)])),
+  ...Object.fromEntries(['body', 'waist', 'headPivot', 'head', 'beard', 'facialBeard', 'armL', 'armR', 'elbowL', 'elbowR', 'handL', 'handR', 'legL', 'legR', 'kneeL', 'kneeR', 'mouth', 'upperLip', 'lowerLip', 'mouthLine', 'mouthCavity', 'browL', 'browR', 'sweat', 'eatProp', 'drinkProp'].map(n => [n, g.getObjectByName(n)])),
   lids: g.getObjectsByProperty('name', 'sleepLid'),
   eyelids: g.getObjectsByProperty('name', 'eyelid'),
   corneas: g.getObjectsByProperty('name', 'cornea'),
@@ -483,6 +515,7 @@ export function animateAvatar(g, t, s = {}) {
   const opening = speech ? clamp(speech.open, 0, 1) : 0, jaw = speech ? clamp(speech.jaw, 0, 1) : 0;
   P.head.morphTargetInfluences[0] = jaw;
   if (P.beard) P.beard.position.y = 1.66 - jaw * 0.025;
+  if (P.facialBeard) P.facialBeard.position.y = 1.66 - jaw * 0.025;
   P.mouthCavity.visible = !!speech && opening > 0.01;
   P.mouthLine.visible = !speech || opening <= 0.01;
   P.upperLip.position.set(0, 0, 0); P.lowerLip.position.set(0, 0, 0);

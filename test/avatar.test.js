@@ -39,6 +39,32 @@ test('facial details and proportions apply without deleting a disabled photo', (
   assert.equal(model.userData.hasFace, false);
 });
 
+test('facial hair styles and lengths combine, follow the head and use its hair color', t => {
+  t.mock.method(THREE.TextureLoader.prototype, 'load', () => new THREE.Texture());
+  for (const hair of ['#e1c276', '#233445']) {
+    const model = buildAvatar({ hair, hairStyle: 'bald', face: 'data:image/jpeg;base64,photo', faceFeature: 'freckles',
+      beardStyle: 'full', beardLength: 'long', mustacheStyle: 'handlebar', mustacheLength: 'long', sideburnStyle: 'tapered', sideburnLength: 'long' });
+    const beard = model.getObjectByName('facialBeard'), mustache = model.getObjectByName('mustache');
+    const sideburns = model.getObjectsByProperty('name', 'sideburn');
+    assert.ok(beard && mustache && model.getObjectByName('freckle'));
+    assert.equal(sideburns.length, 2);
+    assert.equal(beard.parent, model.getObjectByName('head').parent);
+    for (const part of [...beard.children, ...mustache.children, ...sideburns]) assert.equal(part.material.color.getHexString(), hair.slice(1));
+    animateAvatar(model, 1, { speech: { width: 0.5, open: 0.5, jaw: 0.5 } });
+    assert.ok(beard.position.y < 1.66);
+    animateAvatar(model, 2, {});
+    assert.equal(beard.position.y, 1.66);
+  }
+  const short = buildAvatar({ beardStyle: 'goatee', mustacheStyle: 'classic', sideburnStyle: 'straight' });
+  const long = buildAvatar({ beardStyle: 'goatee', beardLength: 'long', mustacheStyle: 'classic', mustacheLength: 'long', sideburnStyle: 'straight', sideburnLength: 'long' });
+  assert.ok(long.getObjectByName('facialBeardChin').scale.y > short.getObjectByName('facialBeardChin').scale.y);
+  assert.ok(long.getObjectByName('mustache').children[0].scale.x > short.getObjectByName('mustache').children[0].scale.x);
+  assert.ok(long.getObjectByName('sideburn').geometry.parameters.height > short.getObjectByName('sideburn').geometry.parameters.height);
+  assert.equal(short.getObjectByName('facialBeard').children.length, 1);
+  assert.equal(buildAvatar({}).getObjectByName('facialBeard'), undefined);
+  assert.ok(buildAvatar({ faceFeature: 'beard' }).getObjectByName('beard'));
+});
+
 test('skull shape and size carry hair and accessories with the head', () => {
   const model = buildAvatar({ skullShape: 'wide', headSize: 1.15, hairStyle: 'long', hat: 'cap' });
   const pivot = model.getObjectByName('skullShape'), head = model.getObjectByName('head'), cap = model.getObjectByName('hairCap');

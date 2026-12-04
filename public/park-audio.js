@@ -3,6 +3,7 @@ import { PARK_BRAND } from './park-brand.js';
 const THEME_NOTES = [392, 494, 587, 784, 659, 587, 494, 392];
 const WELCOME_NOTES = [392, 494, 587, 784];
 const PARADE_NOTES = [220, 261.63, 329.63, 392, 329.63, 293.66, 261.63, 196];
+const BEE_NOTES = [659, 784, 880, 784, 698, 880, 784, 659];
 
 export function createParkAudio(context) {
   let musicEnabled = false;
@@ -11,6 +12,7 @@ export function createParkAudio(context) {
   let musicTimer = null;
   let noteIndex = 0;
   let paradeDistance = Infinity;
+  let beeDistance = Infinity, beeRunning = false, beeTimer = null;
   const dinosaurVoices = new Set();
   const foliageVoices = new Set();
 
@@ -102,9 +104,11 @@ export function createParkAudio(context) {
       noteIndex = 0;
       playWelcomeChime();
       musicTimer = setInterval(() => {
+        const beeNearby = beeDistance < 30 && beeDistance < paradeDistance;
         const nearby = paradeDistance < 30;
-        const notes = nearby ? PARADE_NOTES : THEME_NOTES;
-        playNote(notes[noteIndex % notes.length], context.currentTime + 0.03, 0.34, nearby ? 0.009 + 0.006 * (1 - paradeDistance / 30) : 0.009);
+        const notes = beeNearby ? BEE_NOTES : nearby ? PARADE_NOTES : THEME_NOTES;
+        const distance = beeNearby ? beeDistance : paradeDistance;
+        playNote(notes[noteIndex % notes.length], context.currentTime + 0.03, 0.34, beeNearby || nearby ? 0.009 + 0.006 * (1 - distance / 30) : 0.009);
         noteIndex++;
       }, 420);
     } else {
@@ -123,8 +127,13 @@ export function createParkAudio(context) {
       if (context.state !== 'running') throw new Error('Park audio could not be started.');
       effectsEnabled = true;
       playNote(784, context.currentTime + 0.04, 0.2, 0.02);
+      beeTimer = setInterval(() => {
+        if (beeRunning && beeDistance < 30) playNote(145, context.currentTime + 0.03, 0.24, 0.012 * (1 - beeDistance / 30));
+      }, 700);
     } else {
       effectsEnabled = false;
+      clearInterval(beeTimer);
+      beeTimer = null;
       stopDinosaurCalls();
     }
     return effectsEnabled;
@@ -165,11 +174,16 @@ export function createParkAudio(context) {
     playDinosaurCall,
     playFoliageRustle,
     updateParadeMusic(distance) { paradeDistance = Number.isFinite(distance) && distance >= 0 ? distance : Infinity; },
+    updateBeeAudio(distance, running) {
+      beeDistance = Number.isFinite(distance) && distance >= 0 ? distance : Infinity;
+      beeRunning = !!running;
+    },
     dispose() {
       musicEnabled = false;
       effectsEnabled = false;
       stopDinosaurCalls();
       clearInterval(musicTimer);
+      clearInterval(beeTimer);
       musicTimer = null;
     }
   };

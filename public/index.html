@@ -124,6 +124,7 @@
  <strong id="rideSafetyTitle"></strong>
  <button id="rideEmergency">Emergency stop / summon response</button>
  <button id="rideAssist">Request boarding assistance</button>
+ <div id="teaControls" hidden><label for="teaSteer">Tea Party cup steering</label><br><input id="teaSteer" type="range" min="-1" max="1" step="0.1" value="0"><button id="teaSteerStop" type="button">Stop steering</button><small>Left/right arrows or A/D also steer. Riders in the same cup share control.</small></div>
  <small>Use for an in-game safety concern. This does not contact real emergency services.</small>
 </div>
 <button id="armbandButton" aria-haspopup="dialog">⌚ Armband</button>
@@ -220,7 +221,7 @@
    <button id="armbandMoodApply">Set mood</button><span id="armbandMoodStatus"></span>
    <label>Emote <select id="armbandEmote"><option value="wave">Wave</option><option value="bow">Bow</option><option value="namaste">Namaste</option><option value="handshake">Handshake</option><option value="nod">Nod</option><option value="cheer">Cheer</option><option value="dance">Dance</option><option value="point">Point</option><option value="shrug">Shrug</option><option value="stretch">Stretch</option><option value="belly">Belly laugh</option><option value="shakeHead">Shake head</option><option value="fist">Fist pump</option><option value="beckon">Beckon</option><option value="clap">Clap</option></select></label>
    <button id="armbandEmoteApply">Play emote</button>
-   <label>Activity <select id="armbandActivity"><option value="sit">Sit</option><option value="lie">Lie down</option><option value="sleep">Sleep</option><option value="kneel">Kneel</option><option value="crawl">Crawl</option><option value="climb">Climb frame</option><option value="eat">Eat</option><option value="drink">Drink</option><option value="restroom">Restroom</option><option value="game">Target game</option><option value="sport">Ball game</option><option value="wheel">The Megasaurus</option><option value="carousel">The Prehistoric Parade</option><option value="bumblebee">Flight of the Bumblebee</option><option value="webSlinger">The Web Slinger</option><option value="stop">Stand / cancel / leave</option></select></label>
+   <label>Activity <select id="armbandActivity"><option value="sit">Sit</option><option value="lie">Lie down</option><option value="sleep">Sleep</option><option value="kneel">Kneel</option><option value="crawl">Crawl</option><option value="climb">Climb frame</option><option value="eat">Eat</option><option value="drink">Drink</option><option value="restroom">Restroom</option><option value="game">Target game</option><option value="sport">Ball game</option><option value="wheel">The Megasaurus</option><option value="carousel">The Prehistoric Parade</option><option value="bumblebee">Flight of the Bumblebee</option><option value="webSlinger">The Web Slinger</option><option value="teaParty">Tea Party</option><option value="stop">Stand / cancel / leave</option></select></label>
    <button id="armbandActivityApply">Start activity</button>
    <label>Quick action <select id="armbandAction"><option value="shout">Shout</option><option value="faint">Faint</option><option value="hurt">Simulate injury</option><option value="emergency">Simulate emergency</option><option value="maintenance">Request maintenance</option><option value="litter">Drop litter</option></select></label>
    <button id="armbandActionApply">Do action</button><p id="armbandActionStatus" aria-live="polite"></p>
@@ -236,7 +237,7 @@
    <div><button data-activity="insects">Observe insects</button><button data-activity="exhibit">Read nature exhibit</button></div>
    <div><button data-activity="tourStart">Start guided tour</button><button data-activity="tourNext">Continue tour</button></div>
    <div><button data-activity="workshopStart">Start pollinator workshop</button><button data-activity="workshopNext">Workshop next step</button></div>
-   <div><button data-activity="wheel">The Megasaurus</button><button data-activity="carousel">The Prehistoric Parade</button><button data-activity="bumblebee">Flight of the Bumblebee</button><button data-activity="webSlinger">The Web Slinger</button></div>
+   <div><button data-activity="wheel">The Megasaurus</button><button data-activity="carousel">The Prehistoric Parade</button><button data-activity="bumblebee">Flight of the Bumblebee</button><button data-activity="webSlinger">The Web Slinger</button><button data-activity="teaParty">Tea Party</button></div>
    <div><button data-activity="armbandKiosk">Use nearby armband booth</button><button data-activity="guestServices">Guest services</button></div>
    <div><button data-activity="securityCheckpoint">Security checkpoint</button><button data-activity="fossilCompass">Fossil compass</button></div>
    <p>Midway Avenue has a flush six-metre clear route, a contrasting guide strip and level rest bays beside benches. At the south entrance, keep the wide, step-free center lane open for parades. Use the marked side queues and drop-off/pick-up bays; entrance counters and routes are step-free.</p>

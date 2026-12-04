@@ -1,5 +1,5 @@
 // Grid navigation: static obstacles (rides, booths, stations, hospital) + A* with line-of-sight smoothing.
-import { BUMBLEBEE, WEB_SLINGER, MEGASAURUS, PREHISTORIC_PARADE, RIDE_BARRIERS } from './public/activities.js';
+import { BUMBLEBEE, WEB_SLINGER, TEA_PARTY, MEGASAURUS, PREHISTORIC_PARADE, RIDE_BARRIERS } from './public/activities.js';
 import { POND, TREES } from './public/nature-layout.js';
 import { ARMBAND_BOOTHS, ARMBAND_BOOTH_RADIUS, MIDWAY_OBSTACLES } from './public/midway-layout.js';
 import { STATIONS } from './public/park-layout.js';
@@ -19,6 +19,7 @@ export const OBSTACLES = [
   circle(PREHISTORIC_PARADE.x, PREHISTORIC_PARADE.z, PREHISTORIC_PARADE.radius),
   circle(BUMBLEBEE.x, BUMBLEBEE.z, BUMBLEBEE.radius),
   circle(WEB_SLINGER.x, WEB_SLINGER.z, WEB_SLINGER.radius),
+  circle(TEA_PARTY.x, TEA_PARTY.z, TEA_PARTY.radius),
   ...RIDE_BARRIERS.map(b => rect(b.x, b.z, b.length / 2, b.width / 2, 0)),
   rect(HOSPITAL.x, HOSPITAL.z, 5.5, 6.5, 0),
   rect(DEPOT.x, DEPOT.z, 4, 5, 0),

@@ -7,7 +7,7 @@ import { World } from './npc.js';
 import { OBSTACLES, blockedPoint } from './nav.js';
 import { PAD } from './stockroom.js';
 import { LANGS } from './culture.js';
-import { ACTIVITIES, RIDES, RIDE_CAPACITY, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, withinMegasaurusRide, withinPrehistoricParade, withinBumblebee, withinWebSlinger, rideNameInSentence } from './public/activities.js';
+import { ACTIVITIES, RIDES, RIDE_CAPACITY, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, withinMegasaurusRide, withinPrehistoricParade, withinBumblebee, withinWebSlinger, withinTeaParty, rideNameInSentence } from './public/activities.js';
 import { createAccounts } from './accounts.js';
 import { PARK_AREAS } from './public/park-passes.js';
 import { createNewsletterHandler, notificationConfig, openNotificationStore, smtpTransport } from './newsletters.js';
@@ -50,7 +50,7 @@ let lastNpcIds = '';
 
 const send = (ws, m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
 const broadcast = (m, except) => wss.clients.forEach(c => c !== except && send(c, m));
-const publicPlayer = ({ ws: _ws, userId: _userId, sessionKey: _sessionKey, guestPasses: _guestPasses, guestTickets: _guestTickets, warningId: _warningId, ...player }) => player;
+const publicPlayer = ({ ws: _ws, userId: _userId, sessionKey: _sessionKey, guestPasses: _guestPasses, guestTickets: _guestTickets, warningId: _warningId, teaSteer: _teaSteer, teaSteerAt: _teaSteerAt, ...player }) => player;
 function enforceRestriction(ws, userId) {
   const restriction = userId && moderation.restriction(userId);
   if (!restriction) return false;
@@ -219,7 +219,8 @@ wss.on('connection', (ws, req) => {
       const onRide = p.ride === 'wheel' ? withinMegasaurusRide(nx, nz) :
         p.ride === 'carousel' ? withinPrehistoricParade(nx, nz) :
         p.ride === 'bumblebee' ? withinBumblebee(nx, nz) :
-        p.ride === 'webSlinger' ? withinWebSlinger(nx, nz) : false;
+        p.ride === 'webSlinger' ? withinWebSlinger(nx, nz) :
+        p.ride === 'teaParty' ? withinTeaParty(nx, nz) : false;
       const rideAccess = !inRidePerimeter({ x: nx, z: nz }) || nearRideEntrance({ x: nx, z: nz });
       if (canMove && (onRide || (!p.ride && !blockedPoint(nx, nz, 0.3) && rideAccess))) {
         p.x = nx; p.z = nz;
@@ -247,6 +248,12 @@ wss.on('connection', (ws, req) => {
       p.area = area.id; p.x = area.x; p.z = area.z;
       send(ws, { t: 'area', id, area: area.id, label: area.label, x: p.x, z: p.z });
       broadcast({ t: 'move', id, x: p.x, y: 0, z: p.z, ry: p.ry, s: cleanState({}) }, ws);
+    } else if (m.t === 'tea-steer' && players.has(id)) {
+      const p = players.get(id);
+      if (p.ride === 'teaParty' && !p.down && world.rides.teaParty.phase === 'running' && world.rides.teaParty.state === 'ok' &&
+          typeof m.value === 'number' && Number.isFinite(m.value) && Math.abs(m.value) <= 1) {
+        p.teaSteer = m.value; p.teaSteerAt = Date.now();
+      }
     } else if (m.t === 'ride-emergency' && players.has(id)) {
       const p = players.get(id), key = typeof m.ride === 'string' && Object.hasOwn(RIDES, m.ride) ? m.ride : null;
       if (!key || !canUseRideSupport(p, key)) send(ws, { t: 'note', text: 'Use the emergency call box at the ride entrance or while seated on that ride.' });
@@ -260,8 +267,10 @@ wss.on('connection', (ws, req) => {
       const p = players.get(id), key = typeof m.ride === 'string' && Object.hasOwn(RIDES, m.ride) ? m.ride : null;
       if (!key || !canUseRideSupport(p, key)) send(ws, { t: 'note', text: 'Use the assistance call box at the ride entrance or while seated on that ride.' });
       else {
-        world.requestRideAssistance(key, p);
-        send(ws, { t: 'note', text: `An operator has been notified that you need assistance at the ${world.rides[key].name}.` });
+        const available = world.requestRideAssistance(key, p);
+        send(ws, { t: 'note', text: available
+          ? `An operator has been notified that you need assistance at the ${world.rides[key].name}.`
+          : `No operator is currently available at the ${world.rides[key].name}; please try again when an operator is available.` });
       }
     } else if (m.t === 'ride' && players.has(id)) {
       const p = players.get(id), ride = typeof m.ride === 'string' && Object.hasOwn(RIDES, m.ride) ? RIDES[m.ride] : null;
@@ -269,6 +278,10 @@ wss.on('connection', (ws, req) => {
         if (world.rides[p.ride].phase === 'loading') endRide(p);
         else send(ws, { t: 'note', text: 'Please remain seated while the operators check restraints and run the cycle. Staff will assist you off at unloading.' });
       } else if (ride && !p.ride && !p.down && world.rides[m.ride].state === 'ok' && world.rides[m.ride].phase === 'loading' && Math.hypot(p.x - ride.x, p.z - ride.z) <= 3 && !crates.list.some(c => c.by === p.id)) {
+        if (world.availableRideOperators(m.ride).length < 2) {
+          send(ws, { t: 'note', text: 'Ride unavailable: waiting for two operators before boarding.' });
+          return;
+        }
         const capacity = RIDE_CAPACITY[m.ride];
         const used = new Set([...players.values()].filter(other => other.ride === m.ride).map(other => other.rideSeat));
         const seat = Array.from({ length: capacity }, (_, i) => i).find(i => !used.has(i));
@@ -282,7 +295,7 @@ wss.on('connection', (ws, req) => {
           else {
             const rideState = world.rides[m.ride];
             if (![...players.values()].some(other => other.ride === m.ride)) rideState.timer = 8;
-            p.ride = m.ride; p.rideSeat = seat; p.restraintLocked = false; p.restraintChecks = [];
+            p.ride = m.ride; p.rideSeat = seat; p.restraintLocked = false; p.restraintChecks = []; p.teaSteer = 0; p.teaSteerAt = 0;
             if (p.userId) accounts.recordDailyAttraction(p.userId, m.ride);
             send(ws, { t: 'ride', ride: p.ride, seat, ticketCost: ride.ticketCost, ticketsRemaining, accountTickets: !!p.userId });
           }

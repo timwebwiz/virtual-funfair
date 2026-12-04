@@ -55,7 +55,7 @@ export const MIDWAY_FOOD_TIE_DOWNS = MIDWAY_FOOD_TENTS.flatMap(tent =>
 );
 
 export const MIDWAY_BENCHES = [
-  { x: -6.5, z: -46 }, { x: 6.5, z: -46 },
+  { x: -6.5, z: -46 }, { x: 6.5, z: -38 },
   { x: -6.5, z: 34 }, { x: 6.5, z: 34 }
 ];
 
@@ -93,7 +93,34 @@ export const ENTRANCE_FLOW = {
 const CURVE_RADIUS = 4;
 const linkWidth = 3.4;
 const straight = (from, to) => ({ from, to, width: linkWidth });
-export const BUMBLEBEE_LINK = straight({ x: 16, z: 17 }, { x: RIDES.bumblebee.x, z: RIDES.bumblebee.z });
+export function roundedWalkway(points, radius = 2) {
+  if (points.length < 2 || !Number.isFinite(radius) || radius <= linkWidth / 2 ||
+      points.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.z))) {
+    throw new Error('Walkways require valid points and a turn radius wider than half the path');
+  }
+  const links = [];
+  let from = points[0];
+  for (let i = 1; i < points.length - 1; i++) {
+    const previous = points[i - 1], corner = points[i], next = points[i + 1];
+    const inLength = Math.hypot(corner.x - previous.x, corner.z - previous.z);
+    const outLength = Math.hypot(next.x - corner.x, next.z - corner.z);
+    const incoming = { x: (corner.x - previous.x) / inLength, z: (corner.z - previous.z) / inLength };
+    const outgoing = { x: (next.x - corner.x) / outLength, z: (next.z - corner.z) / outLength };
+    const angle = Math.atan2(incoming.x * outgoing.z - incoming.z * outgoing.x, incoming.x * outgoing.x + incoming.z * outgoing.z);
+    if (!Number.isFinite(angle) || Math.abs(angle) < 1e-8 || Math.abs(angle) >= Math.PI - 1e-8) throw new Error('Walkway corners require a nonzero turn smaller than 180 degrees');
+    const trim = radius * Math.tan(Math.abs(angle) / 2);
+    const entry = { x: corner.x - incoming.x * trim, z: corner.z - incoming.z * trim };
+    const exit = { x: corner.x + outgoing.x * trim, z: corner.z + outgoing.z * trim };
+    if (trim >= inLength || trim >= outLength || (entry.x - from.x) * incoming.x + (entry.z - from.z) * incoming.z <= 0) throw new Error('Walkway turn radius does not fit its adjoining segments');
+    const sign = Math.sign(angle);
+    const center = { x: entry.x - sign * incoming.z * radius, z: entry.z + sign * incoming.x * radius };
+    const start = Math.atan2(entry.z - center.z, entry.x - center.x);
+    links.push(straight(from, entry), { from: entry, to: exit, width: linkWidth, curve: { ...center, radius, start, end: start + angle } });
+    from = exit;
+  }
+  links.push(straight(from, points.at(-1)));
+  return links;
+}
 // Quarter-turn arc: `start`/`end` are angles (radians) around the centre, travelling from `from` to `to`.
 const turn = (center, start, end) => ({
   from: { x: center.x + CURVE_RADIUS * Math.cos(start), z: center.z + CURVE_RADIUS * Math.sin(start) },
@@ -104,6 +131,15 @@ const turn = (center, start, end) => ({
 
 const WHEEL_TURN = turn({ x: RIDES.wheel.x + CURVE_RADIUS, z: -32 - CURVE_RADIUS }, Math.PI / 2, Math.PI);
 const PARADE_TURN = turn({ x: RIDES.carousel.x - CURVE_RADIUS, z: -10 - CURVE_RADIUS }, Math.PI / 2, 0);
+const BEE_TURN = turn({ x: RIDES.bumblebee.x - CURVE_RADIUS, z: RIDES.bumblebee.z }, Math.PI / 2, 0);
+export const TEA_PARTY_LINKS = roundedWalkway([
+  { x: 4.5, z: -47.8 }, { x: 11, z: -47.8 }, { x: 14, z: -45.25 },
+  { x: RIDES.teaParty.x, z: -45.25 }, { x: RIDES.teaParty.x, z: -47.5 }
+], 1.9);
+export const BUMBLEBEE_LINKS = [
+  straight({ x: 16, z: 17 }, BEE_TURN.from),
+  BEE_TURN
+];
 
 export const MIDWAY_LINKS = [
   straight({ x: -4.5, z: -32 }, WHEEL_TURN.from),
@@ -112,7 +148,9 @@ export const MIDWAY_LINKS = [
   straight({ x: 4.5, z: -10 }, PARADE_TURN.from),
   PARADE_TURN,
   straight(PARADE_TURN.to, { x: RIDES.carousel.x, z: PREHISTORIC_PARADE.z + PREHISTORIC_PARADE.radius }),
-  straight({ x: -4.5, z: -10 }, { x: RIDES.webSlinger.x, z: RIDES.webSlinger.z })
+  straight({ x: -4.5, z: -10 }, { x: RIDES.webSlinger.x, z: RIDES.webSlinger.z }),
+  ...TEA_PARTY_LINKS,
+  ...BUMBLEBEE_LINKS
 ];
 
 export function linkPoint(link, t) {
@@ -125,9 +163,9 @@ export function distanceToLink(link, x, z) {
   if (link.curve) {
     const { x: cx, z: cz, radius, start, end } = link.curve;
     const angle = Math.atan2(z - cz, x - cx);
-    const lo = Math.min(start, end), hi = Math.max(start, end);
-    const wrapped = angle < lo - 1e-9 ? angle + Math.PI * 2 : angle;
-    if (wrapped >= lo && wrapped <= hi) return Math.abs(Math.hypot(x - cx, z - cz) - radius);
+    const sign = Math.sign(end - start), span = Math.abs(end - start);
+    const offset = ((sign * (angle - start) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    if (offset <= span + 1e-9) return Math.abs(Math.hypot(x - cx, z - cz) - radius);
     return Math.min(...[link.from, link.to].map(p => Math.hypot(x - p.x, z - p.z)));
   }
   const dx = link.to.x - link.from.x, dz = link.to.z - link.from.z;

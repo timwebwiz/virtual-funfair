@@ -1,6 +1,6 @@
 // Maintenance crew: cleaners and technicians. Mixed into World.prototype (see npc.js).
 import { DEPOT, front } from './nav.js';
-import { BUMBLEBEE, WEB_SLINGER, RIDES } from './public/activities.js';
+import { BUMBLEBEE, WEB_SLINGER, TEA_PARTY, RIDES } from './public/activities.js';
 import { PARADE_CYCLE_SECONDS } from './public/parade-motion.js';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -14,7 +14,8 @@ export const RIDE_DEFS = {
   wheel: { name: 'Megasaurus', x: RIDES.wheel.x, z: RIDES.wheel.z, cycleSeconds: 42, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
   carousel: { name: 'Prehistoric Parade', x: RIDES.carousel.x, z: RIDES.carousel.z, cycleSeconds: PARADE_CYCLE_SECONDS, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
   bumblebee: { name: 'Flight of the Bumblebee', x: RIDES.bumblebee.x, z: RIDES.bumblebee.z, cycleSeconds: BUMBLEBEE.cycleSeconds, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
-  webSlinger: { name: 'Web Slinger', x: RIDES.webSlinger.x, z: RIDES.webSlinger.z, cycleSeconds: WEB_SLINGER.cycleSeconds, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 }
+  webSlinger: { name: 'Web Slinger', x: RIDES.webSlinger.x, z: RIDES.webSlinger.z, cycleSeconds: WEB_SLINGER.cycleSeconds, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
+  teaParty: { name: 'Tea Party', x: RIDES.teaParty.x, z: RIDES.teaParty.z, cycleSeconds: TEA_PARTY.cycleSeconds, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 }
 };
 
 export const maintMethods = {
@@ -23,6 +24,7 @@ export const maintMethods = {
     this.rides = Object.fromEntries(Object.entries(RIDE_DEFS).map(([k, d]) => [k, {
       key: k, ...d, state: 'ok', major: false, wear: 0, phase: 'loading', cycle: 0, timer: 0, checks: [], checkIndex: 0, stopId: 0
     }]));
+    this.rides.teaParty.cups = Array.from({ length: TEA_PARTY.cars }, () => ({ angle: 0, speed: 0 }));
     this.cleanT = 0; this.maintStatusT = 45;
     for (const key of Object.keys(this.rides)) {
       this.spawnRideOperator(key, 0);
@@ -36,20 +38,26 @@ export const maintMethods = {
     const n = this.spawn('operator', 'ride');
     const ride = this.rides[rideKey];
     n.rideKey = rideKey; n.operatorIndex = index;
-    n.x = ride.x + (index === 0 ? -2.5 : 2.5); n.z = ride.z + 1.5;
+    n.x = ride.x + (index === 0 ? -2.5 : 2.5); n.z = ride.z + (rideKey === 'teaParty' ? 2.8 : 1.5);
     n.tx = n.x; n.tz = n.z; n.state = 'attend'; n.wait = 0;
     return n;
+  },
+
+  availableRideOperators(rideKey) {
+    return this.npcs.filter(n => n.role === 'operator' && n.rideKey === rideKey && !n.down)
+      .sort((a, b) => a.operatorIndex - b.operatorIndex);
   },
 
   rideOperator(n) {
     const ride = this.rides[n.rideKey];
     const checking = ride.phase === 'checking' && ride.checks[ride.checkIndex]?.operatorId === n.id;
     n.state = checking ? 'work' : 'attend';
-    const stage = `${ride.phase}:${ride.checkIndex}:${ride.cycle}:${ride.stopId}`;
+    const staffed = this.availableRideOperators(n.rideKey).length >= 2;
+    const stage = `${ride.phase}:${ride.checkIndex}:${ride.cycle}:${ride.stopId}:${staffed}`;
     if (n.operatorStage === stage) return;
     n.operatorStage = stage;
     const messages = {
-      loading: 'Boarding is open. Please take a seat and follow the attendant.',
+      loading: staffed ? 'Boarding is open. Please take a seat and follow the attendant.' : 'Boarding is on hold until two operators are available.',
       checking: checking ? 'Checking every occupied restraint before dispatch.' : 'Stand by while the other operator completes the restraint check.',
       running: 'Cycle dispatched. Stay seated until we signal it is safe to exit.',
       unloading: 'Cycle complete. Please exit carefully; we are here to assist.',
@@ -65,11 +73,32 @@ export const maintMethods = {
   },
 
   rideOperations(dt) {
+    const tea = this.rides.teaParty;
+    for (let i = 0; i < tea.cups.length; i++) {
+      const cup = tea.cups[i];
+      const riders = [...this.players.values()].filter(p => p.ride === 'teaParty' && Math.floor(p.rideSeat / TEA_PARTY.seatsPerCar) === i);
+      const input = tea.state === 'ok' && tea.phase === 'running' && riders.length
+        ? riders.reduce((sum, p) => sum + (Date.now() - (p.teaSteerAt || 0) < 500 && !p.down ? p.teaSteer : 0), 0) / riders.length : 0;
+      const target = input * 1.4;
+      const step = Math.min(1, dt * 2);
+      cup.speed += (target - cup.speed) * step;
+      const speedLimit = 1.4 * Math.min(1, Math.max(0, (tea.timer - dt) / 2));
+      cup.speed = Math.max(-speedLimit, Math.min(speedLimit, cup.speed));
+      if (tea.phase !== 'running' || tea.state !== 'ok') cup.speed = 0;
+      cup.angle = (cup.angle + cup.speed * dt) % (Math.PI * 2);
+    }
     for (const ride of Object.values(this.rides)) {
       if (ride.state !== 'ok') { ride.phase = 'stopped'; continue; }
       const riders = [...this.players.values()].filter(p => p.ride === ride.key);
+      const operators = this.availableRideOperators(ride.key);
+      if (ride.phase === 'running' && operators.length < 2) {
+        this.radio('Ride Control', `The ${ride.name} is stopping because two operators are no longer available.`);
+        this.emergencyRideStop(ride.key, null);
+        continue;
+      }
       if (ride.phase === 'loading') {
         if (!riders.length) { ride.timer = 0; ride.checks = []; ride.checkIndex = 0; continue; }
+        if (operators.length < 2) continue;
         ride.timer = Math.max(0, ride.timer - dt);
         if (ride.timer === 0) {
           ride.phase = 'checking'; ride.checks = []; ride.checkIndex = 0;
@@ -81,9 +110,6 @@ export const maintMethods = {
           ride.phase = 'loading'; ride.timer = 0; ride.checks = []; ride.checkIndex = 0;
           continue;
         }
-        const operators = this.npcs
-          .filter(n => n.role === 'operator' && n.rideKey === ride.key && !n.down)
-          .sort((a, b) => a.operatorIndex - b.operatorIndex);
         if (operators.length < 2) {
           if (!ride.staffHoldReported) {
             ride.staffHoldReported = true;
@@ -198,9 +224,10 @@ export const maintMethods = {
     const ride = this.rides[rideKey];
     if (!ride || ride.state !== 'ok') return;
     ride.state = 'fault'; ride.major = false; ride.phase = 'stopped'; ride.timer = 0; ride.checks = []; ride.stopId++;
-    this.radio('Ride Control', `Emergency stop on the ${ride.name}: operators are securing the ride and assisting guests; medical and maintenance teams notified.`);
-    this.radio('Park Management', `${guest.name} triggered an emergency stop on the ${ride.name}; operators are assisting guests and responders are being coordinated.`);
-    this.radio(guest.name, `Emergency stop confirmed on the ${ride.name}. Stay clear while staff respond.`);
+    if (ride.cups) ride.cups.forEach(cup => { cup.speed = 0; });
+    this.radio('Ride Control', `Emergency stop on the ${ride.name}: park staff are responding; medical and maintenance teams notified.`);
+    this.radio('Park Management', `${guest ? guest.name : 'Ride Control'} triggered an emergency stop on the ${ride.name}; responders are being coordinated.`);
+    if (guest) this.radio(guest.name, `Emergency stop confirmed on the ${ride.name}. Stay clear while staff respond.`);
     this.addIncident({ kind: 'hazard', major: false, x: ride.x, z: ride.z, ref: null, hold: () => ride.state === 'fault', t: Infinity, ride });
   },
 
@@ -211,11 +238,13 @@ export const maintMethods = {
       .filter(n => n.role === 'operator' && n.rideKey === rideKey && !n.down)
       .sort((a, b) => Math.hypot(a.x - guest.x, a.z - guest.z) - Math.hypot(b.x - guest.x, b.z - guest.z))[0];
     this.radio(guest.name, `Requesting boarding or accessibility assistance at the ${ride.name}.`);
-    this.radio('Ride Control', `${guest.name} requested assistance at the ${ride.name}; an operator will help at the accessible boarding gate.`);
-    if (operator) {
-      operator.cool = 0;
-      this.speak(operator, 'I can help with boarding or disembarking. Please wait at the wide, step-free gate.');
+    if (!operator) {
+      this.radio('Ride Control', `No operator is currently available at the ${ride.name}; assistance cannot be provided yet.`);
+      return false;
     }
+    this.radio('Ride Control', `${guest.name} requested assistance at the ${ride.name}; an operator will help at the accessible boarding gate.`);
+    operator.cool = 0;
+    this.speak(operator, 'I can help with boarding or disembarking. Please wait at the wide, step-free gate.');
     return true;
   },
 
@@ -408,7 +437,9 @@ export const maintMethods = {
         const riders = [...this.players.values()].filter(p => p.ride === key);
         return [key, {
           phase: ride.phase, cycle: ride.cycle, timer: Math.ceil(ride.timer), checks: ride.checks.map(c => c.operatorName),
-          ...(['carousel', 'bumblebee', 'webSlinger'].includes(key) && ride.phase === 'running' ? { elapsed: ride.cycleSeconds - ride.timer } : {}),
+          staffed: this.availableRideOperators(key).length >= 2,
+          ...(['carousel', 'bumblebee', 'webSlinger', 'teaParty'].includes(key) && ride.phase === 'running' ? { elapsed: ride.cycleSeconds - ride.timer } : {}),
+          ...(key === 'teaParty' ? { cups: ride.cups.map(cup => ({ ...cup })) } : {}),
           seats: riders.map(p => p.rideSeat), lockedSeats: riders.filter(p => p.restraintLocked).map(p => p.rideSeat)
         }];
       })),

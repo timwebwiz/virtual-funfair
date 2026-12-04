@@ -100,6 +100,44 @@ test('ride remains held if two distinct operators are unavailable', () => {
   assert.equal(ride.cycle, 0);
 });
 
+test('all rides require available operators and stop if staffing is lost during a cycle', () => {
+  const events = [];
+  const world = new World(new Map(), event => events.push(event));
+  for (const ride of Object.values(world.rides)) {
+    const operators = world.availableRideOperators(ride.key);
+    assert.equal(operators.length, 2, ride.key);
+    assert.notEqual(operators[0].id, operators[1].id);
+    const rider = { id: 100, name: 'Guest', ride: ride.key, rideSeat: 0 };
+    world.players.set(rider.id, rider);
+    operators[0].down = true;
+    assert.equal(world.maintSnapshot().ops[ride.key].staffed, false);
+    ride.timer = 0;
+    world.rideOperations(10);
+    assert.equal(ride.phase, 'loading');
+    assert.equal(ride.cycle, 0);
+    operators[0].down = false;
+    assert.equal(world.maintSnapshot().ops[ride.key].staffed, true);
+    world.rideOperations(0.1);
+    world.rideOperations(1);
+    world.rideOperations(1);
+    assert.equal(ride.phase, 'running');
+    operators[0].down = true;
+    world.rideOperations(0.1);
+    assert.equal(ride.phase, 'stopped');
+    assert.equal(ride.state, 'fault');
+    assert.ok(events.some(event => event.text?.includes(`${ride.name} is stopping because two operators`)));
+    world.players.delete(rider.id);
+  }
+});
+
+test('assistance requests do not claim an operator was notified when none is available', () => {
+  const events = [];
+  const world = new World(new Map(), event => events.push(event));
+  world.availableRideOperators('wheel').forEach(operator => { operator.down = true; });
+  assert.equal(world.requestRideAssistance('wheel', { name: 'Guest', x: 0, z: 0 }), false);
+  assert.ok(events.some(event => /No operator is currently available/.test(event.text)));
+});
+
 test('rides close for scheduled maintenance inspections and safety drills', () => {
   const events = [];
   const world = new World(new Map(), message => events.push(message));

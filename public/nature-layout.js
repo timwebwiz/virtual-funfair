@@ -1,5 +1,5 @@
 import { RIDE_PERIMETERS, LADDER } from './activities.js';
-import { ENTRANCE_FLOW, MIDWAY_AVENUE, MIDWAY_LINKS, MIDWAY_OBSTACLES } from './midway-layout.js';
+import { ENTRANCE_FLOW, MIDWAY_AVENUE, MIDWAY_LINKS, MIDWAY_OBSTACLES, distanceToLink } from './midway-layout.js';
 import { STATIONS } from './park-layout.js';
 import { MUD } from './terrain.js';
 
@@ -29,11 +29,7 @@ export function isGrassy(x, z) {
   if (Math.abs(x - ENTRANCE_FLOW.dropOff.x) <= 3 && Math.abs(z - ENTRANCE_FLOW.dropOff.z) <= 4.5) return false;
   if (Math.abs(x - ENTRANCE_FLOW.pickUp.x) <= 3 && Math.abs(z - ENTRANCE_FLOW.pickUp.z) <= 4.5) return false;
   if (Math.abs(x - MIDWAY_AVENUE.x) < MIDWAY_AVENUE.width / 2 + 0.5 && z >= MIDWAY_AVENUE.north && z <= MIDWAY_AVENUE.south) return false;
-  if (MIDWAY_LINKS.some(({ from, to, width }) => {
-    const dx = to.x - from.x, dz = to.z - from.z;
-    const t = Math.max(0, Math.min(1, ((x - from.x) * dx + (z - from.z) * dz) / (dx * dx + dz * dz)));
-    return Math.hypot(x - from.x - t * dx, z - from.z - t * dz) < width / 2 + 0.5;
-  })) return false;
+  if (MIDWAY_LINKS.some(link => distanceToLink(link, x, z) < link.width / 2 + 0.5)) return false;
   if (MIDWAY_OBSTACLES.some(o => Math.abs(x - o.x) < o.halfWidth + 0.5 && Math.abs(z - o.z) < o.halfDepth + 0.5)) return false;
   if (RIDE_PERIMETERS.some(p => Math.abs(x - p.x) < p.halfWidth + 2 && Math.abs(z - p.z) < p.halfDepth + 2)) return false;
   if (Math.abs(x - 45) < 9 && Math.abs(z - 45) < 9) return false;

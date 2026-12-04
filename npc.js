@@ -5,13 +5,14 @@ import { maintMethods } from './maint.js';
 import { Crates, crateMethods, CRATE_R } from './stockroom.js';
 import { slopeAlong, onMud, steepness } from './public/terrain.js';
 import { dronePosition, surveillanceCovers } from './public/security-layout.js';
-import { MEGASAURUS, RIDES } from './public/activities.js';
+import { MEGASAURUS, PREHISTORIC_PARADE, RIDES } from './public/activities.js';
+import { paradeTravel } from './public/parade-motion.js';
 const boothFront = i => { const a = i / 6 * Math.PI * 2; return [Math.cos(a) * 14, Math.sin(a) * 14]; };
 const SPOTS = {
-  wheel: [RIDES.wheel.x, RIDES.wheel.z], carousel: [22, -18], booth0: boothFront(0), booth1: boothFront(1), booth2: boothFront(2),
+  wheel: [RIDES.wheel.x, RIDES.wheel.z], carousel: [RIDES.carousel.x, RIDES.carousel.z], booth0: boothFront(0), booth1: boothFront(1), booth2: boothFront(2),
   booth3: boothFront(3), booth4: boothFront(4), booth5: boothFront(5), plaza: [0, 0], gate: [0, 30]
 };
-const SHELTER = [[22, -18], boothFront(0), boothFront(3)];
+const SHELTER = [[RIDES.carousel.x, RIDES.carousel.z], boothFront(0), boothFront(3)];
 const PATROL = [[0, 12], [14, 8], [14, -10], [0, -14], [-14, -10], [-14, 8]];
 const SPEED = { security: 3.2, medic: 3.6, visitor: 2.0, ambulance: 8, maintenance: 2.8 };
 const NAMES = {
@@ -29,7 +30,7 @@ const LOOKS = {
   medic: { skin: '#e0ac8c', hair: '#5a3a1a', shirt: '#f8f9fa', pants: '#2a9d8f', vest: '#e63946' }
 };
 const POSTS = [[0, 26], [RIDES.wheel.x + 4, RIDES.wheel.z + 2], [18, -18]];
-const ZONES = [{ x: MEGASAURUS.x, z: MEGASAURUS.z, r: 6, name: 'Megasaurus machinery' }, { x: 22, z: -26, r: 8.5, name: 'carousel platform' }];
+const ZONES = [{ x: MEGASAURUS.x, z: MEGASAURUS.z, r: 6, name: 'Megasaurus machinery' }, { x: PREHISTORIC_PARADE.x, z: PREHISTORIC_PARADE.z, r: PREHISTORIC_PARADE.halfWidth, name: 'Prehistoric Parade platform' }];
 const inZone = p => ZONES.find(z => Math.hypot(p.x - z.x, p.z - z.z) < z.r);
 const KIT = 6;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -251,9 +252,14 @@ export class World {
       }
     }
     this.maintWorld(dt, visitors);
+    const carousel = this.rides.carousel;
+    const previousElapsed = carousel.phase === 'running' ? carousel.cycleSeconds - carousel.timer : null;
     this.rideOperations(dt);
     if (this.rides.wheel.state === 'ok' && this.rides.wheel.phase === 'running') this.rideAngles[0] = (this.rideAngles[0] + dt * 0.15) % (Math.PI * 2);
-    if (this.rides.carousel.state === 'ok' && this.rides.carousel.phase === 'running') this.rideAngles[1] = (this.rideAngles[1] + dt * 0.5) % (Math.PI * 2);
+    if (carousel.state === 'ok' && previousElapsed !== null) {
+      const elapsed = carousel.phase === 'running' ? carousel.cycleSeconds - carousel.timer : carousel.cycleSeconds;
+      this.rideAngles[1] = (this.rideAngles[1] + paradeTravel(elapsed) - paradeTravel(previousElapsed)) % (Math.PI * 2);
+    }
     // management resupplies stations
     this.supplyT -= dt;
     if (this.supplyT <= 0) { this.supplyT = 10; this.stations.forEach(st => { if (st.supplies < 12) st.supplies++; }); }

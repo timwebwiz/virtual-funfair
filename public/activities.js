@@ -8,6 +8,8 @@ export const FACILITIES = [
   { id: 'sport', label: 'Ball game', x: 7, z: 10, color: '#4b9b66' }
 ];
 export const MEGASAURUS = Object.freeze({ x: -28, z: -52, height: 12, radius: 10, yaw: Math.PI / 4, cabinOffset: 1.75, entranceZ: -41 });
+export const PREHISTORIC_PARADE = Object.freeze({ x: 24, z: -29, radius: 10.5, halfWidth: 12.5, entranceZ: -14.5, seatRadius: 7 });
+export const withinPrehistoricParade = (x, z) => Math.hypot(x - PREHISTORIC_PARADE.x, z - PREHISTORIC_PARADE.z) <= PREHISTORIC_PARADE.radius;
 export function withinMegasaurusRide(x, z) {
   const dx = x - MEGASAURUS.x, dz = z - MEGASAURUS.z;
   const c = Math.cos(MEGASAURUS.yaw), s = Math.sin(MEGASAURUS.yaw);
@@ -15,12 +17,12 @@ export function withinMegasaurusRide(x, z) {
 }
 export const RIDES = {
   wheel: { label: 'The Megasaurus', theme: 'A scenic prehistoric panorama', themeColor: '#e63946', ticketCost: 5, x: MEGASAURUS.x, z: MEGASAURUS.entranceZ },
-  carousel: { label: 'Carousel', theme: 'Classic carousel horses', themeColor: '#e9b949', ticketCost: 5, x: 22, z: -16 }
+  carousel: { label: 'The Prehistoric Parade', theme: 'Herbivorous dinosaurs in a prehistoric forest', themeColor: '#6f9b49', ticketCost: 5, x: PREHISTORIC_PARADE.x, z: PREHISTORIC_PARADE.entranceZ }
 };
 export const rideNameInSentence = ride => ride.label.startsWith('The ') ? ride.label : `the ${ride.label}`;
 export const RIDE_PERIMETERS = [
   { ride: 'wheel', x: MEGASAURUS.x, z: MEGASAURUS.z, halfWidth: 11, halfDepth: 11, gateHalfWidth: 2 },
-  { ride: 'carousel', x: 22, z: -26, halfWidth: 8.5, halfDepth: 8.5, gateHalfWidth: 2 }
+  { ride: 'carousel', x: PREHISTORIC_PARADE.x, z: PREHISTORIC_PARADE.z, halfWidth: PREHISTORIC_PARADE.halfWidth, halfDepth: PREHISTORIC_PARADE.halfWidth, gateHalfWidth: 2 }
 ];
 export const RIDE_BARRIERS = RIDE_PERIMETERS.flatMap(({ ride, x, z, halfWidth, halfDepth, gateHalfWidth }) => {
   const frontZ = z + halfDepth;

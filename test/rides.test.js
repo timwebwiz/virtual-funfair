@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import WebSocket from 'ws';
-import { LADDER, MEGASAURUS, RIDES } from '../public/activities.js';
+import { LADDER, MEGASAURUS, PREHISTORIC_PARADE, RIDES } from '../public/activities.js';
 
 function nextMessage(socket, predicate, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
@@ -159,13 +159,19 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   assert.match((await stopped).text, /responders are on the way/i);
   assert.deepEqual(await ejected, { t: 'ride', ride: null, x: RIDES.wheel.x, z: RIDES.wheel.z });
 
-  const carouselApproach = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === 22 && m.z === -16);
-  a.send(JSON.stringify({ t: 'move', x: 22, z: -16, ry: 0 }));
+  const carouselApproach = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === RIDES.carousel.x && m.z === RIDES.carousel.z);
+  a.send(JSON.stringify({ t: 'move', x: RIDES.carousel.x, z: RIDES.carousel.z, ry: 0 }));
   await carouselApproach;
   for (let ticketsRemaining = 90; ticketsRemaining >= 0; ticketsRemaining -= 5) {
     const boarding = nextMessage(a, m => m.t === 'ride' && m.ride === 'carousel');
     a.send(JSON.stringify({ t: 'ride', ride: 'carousel' }));
     assert.equal((await boarding).ticketsRemaining, ticketsRemaining);
+    if (ticketsRemaining === 90) {
+      const seatX = PREHISTORIC_PARADE.x + PREHISTORIC_PARADE.seatRadius;
+      const moved = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === seatX && m.z === PREHISTORIC_PARADE.z);
+      a.send(JSON.stringify({ t: 'move', x: seatX, y: 2, z: PREHISTORIC_PARADE.z, ry: 0, s: { activity: 'ride' } }));
+      await moved;
+    }
     const leftRide = nextMessage(a, m => m.t === 'ride' && m.ride === null);
     a.send(JSON.stringify({ t: 'ride', ride: null }));
     await leftRide;

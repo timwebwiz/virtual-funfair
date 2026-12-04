@@ -15,7 +15,8 @@ test('virtual cameras cover every ride and follow their moving seats', () => {
   cabins.forEach((seat, i) => { seat.position.x = 3 + i; wheel.add(seat); });
   horses.forEach((seat, i) => { seat.position.x = 3 + i; carousel.add(seat); });
   const cameras = createParkCameras(scene, cabins, horses, 1.5);
-  for (const id of ['wheel-forward', 'wheel-passenger', 'carousel-forward', 'carousel-passenger', 'drone']) {
+  assert.equal(cameras.views.filter(view => view.id === 'carousel-overview').length, 1);
+  for (const id of ['wheel-forward', 'wheel-passenger', 'carousel-forward', 'carousel-passenger', 'carousel-overview', 'drone']) {
     assert.ok(cameras.views.find(view => view.id === id), id);
   }
   for (const seat of [...cabins, ...horses]) {

@@ -29,7 +29,7 @@ test('hunt stamps require proximity and are awarded once across reloads', () => 
 
 test('recommendations prioritize needs and avoid recommending closed rides', () => {
   const base = { needs: { food: 100, water: 100, rest: 100 }, interest: 'thrill', faults: [1, 0], favorite: 'wheel' };
-  assert.match(recommendation(base), /Carousel/);
+  assert.match(recommendation(base), /Prehistoric Parade/);
   assert.match(recommendation({ ...base, needs: { ...base.needs, water: 10 } }), /Drinks/);
   assert.match(recommendation({ ...base, interest: 'games' }), /game/i);
 });

@@ -1,6 +1,7 @@
 // Maintenance crew: cleaners and technicians. Mixed into World.prototype (see npc.js).
 import { DEPOT, front } from './nav.js';
 import { RIDES } from './public/activities.js';
+import { PARADE_CYCLE_SECONDS } from './public/parade-motion.js';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -11,7 +12,7 @@ const PRIORITY = { rideMajor: 4, rideMinor: 3, call: 3, spill: 3, litter: 1 };
 
 export const RIDE_DEFS = {
   wheel: { name: 'Megasaurus', x: RIDES.wheel.x, z: RIDES.wheel.z, cycleSeconds: 42, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
-  carousel: { name: 'carousel', x: 22, z: -18, cycleSeconds: 14, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 }
+  carousel: { name: 'Prehistoric Parade', x: RIDES.carousel.x, z: RIDES.carousel.z, cycleSeconds: PARADE_CYCLE_SECONDS, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 }
 };
 
 export const maintMethods = {
@@ -405,6 +406,7 @@ export const maintMethods = {
         const riders = [...this.players.values()].filter(p => p.ride === key);
         return [key, {
           phase: ride.phase, cycle: ride.cycle, timer: Math.ceil(ride.timer), checks: ride.checks.map(c => c.operatorName),
+          ...(key === 'carousel' && ride.phase === 'running' ? { elapsed: ride.cycleSeconds - ride.timer } : {}),
           seats: riders.map(p => p.rideSeat), lockedSeats: riders.filter(p => p.restraintLocked).map(p => p.rideSeat)
         }];
       })),

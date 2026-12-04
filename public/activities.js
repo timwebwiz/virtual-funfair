@@ -11,9 +11,11 @@ export const MEGASAURUS = Object.freeze({ x: -28, z: -52, height: 12, radius: 10
 export const PREHISTORIC_PARADE = Object.freeze({ x: 24, z: -29, radius: 10.5, halfWidth: 12.5, entranceZ: -14.5, seatRadius: 7 });
 export const BUMBLEBEE = Object.freeze({ x: 42, z: 0, radius: 9.5, halfWidth: 11, entranceZ: 13, cars: 3, seatsPerCar: 8, cycleSeconds: 48 });
 export const WEB_SLINGER = Object.freeze({ x: -37, z: -20, radius: 9.5, halfWidth: 11, entranceZ: -7, cars: 8, seatsPerCar: 2, cycleSeconds: 56 });
+export const TEA_PARTY = Object.freeze({ x: 25, z: -56, radius: 7.5, halfWidth: 8.5, entranceZ: -45.5, cars: 4, seatsPerCar: 4, cycleSeconds: 50 });
 export const withinPrehistoricParade = (x, z) => Math.hypot(x - PREHISTORIC_PARADE.x, z - PREHISTORIC_PARADE.z) <= PREHISTORIC_PARADE.radius;
 export const withinBumblebee = (x, z) => Math.hypot(x - BUMBLEBEE.x, z - BUMBLEBEE.z) <= BUMBLEBEE.radius;
 export const withinWebSlinger = (x, z) => Math.hypot(x - WEB_SLINGER.x, z - WEB_SLINGER.z) <= WEB_SLINGER.radius;
+export const withinTeaParty = (x, z) => Math.hypot(x - TEA_PARTY.x, z - TEA_PARTY.z) <= TEA_PARTY.radius;
 export function withinMegasaurusRide(x, z) {
   const dx = x - MEGASAURUS.x, dz = z - MEGASAURUS.z;
   const c = Math.cos(MEGASAURUS.yaw), s = Math.sin(MEGASAURUS.yaw);
@@ -23,10 +25,11 @@ export const RIDES = {
   wheel: { label: 'The Megasaurus', theme: 'A scenic prehistoric panorama', themeColor: '#e63946', ticketCost: 5, x: MEGASAURUS.x, z: MEGASAURUS.entranceZ },
   carousel: { label: 'The Prehistoric Parade', theme: 'Herbivorous dinosaurs in a prehistoric forest', themeColor: '#6f9b49', ticketCost: 5, x: PREHISTORIC_PARADE.x, z: PREHISTORIC_PARADE.entranceZ },
   bumblebee: { label: 'Flight of the Bumblebee', theme: 'A springtime spinning adventure', themeColor: '#e7aa38', ticketCost: 5, x: BUMBLEBEE.x, z: BUMBLEBEE.entranceZ },
-  webSlinger: { label: 'The Web Slinger', theme: 'A spider-themed spinning adventure', themeColor: '#984ed1', ticketCost: 5, x: WEB_SLINGER.x, z: WEB_SLINGER.entranceZ }
+  webSlinger: { label: 'The Web Slinger', theme: 'A spider-themed spinning adventure', themeColor: '#984ed1', ticketCost: 5, x: WEB_SLINGER.x, z: WEB_SLINGER.entranceZ },
+  teaParty: { label: 'Tea Party', theme: 'Alice, the Mad Hatter and Chester the Cheshire Cat', themeColor: '#e65da7', ticketCost: 5, x: TEA_PARTY.x, z: TEA_PARTY.entranceZ }
 };
-export const RIDE_CAPACITY = Object.freeze({ wheel: 12, carousel: 8, bumblebee: BUMBLEBEE.cars * BUMBLEBEE.seatsPerCar, webSlinger: WEB_SLINGER.cars * WEB_SLINGER.seatsPerCar });
-export const RIDE_APPROACHES = Object.entries({ wheel: 3, carousel: 2, bumblebee: 2, webSlinger: 2 }).map(([ride, depth]) => ({
+export const RIDE_CAPACITY = Object.freeze({ wheel: 12, carousel: 8, bumblebee: BUMBLEBEE.cars * BUMBLEBEE.seatsPerCar, webSlinger: WEB_SLINGER.cars * WEB_SLINGER.seatsPerCar, teaParty: TEA_PARTY.cars * TEA_PARTY.seatsPerCar });
+export const RIDE_APPROACHES = Object.entries({ wheel: 3, carousel: 2, bumblebee: 2, webSlinger: 2, teaParty: 2 }).map(([ride, depth]) => ({
   ride, x: RIDES[ride].x, z: RIDES[ride].z, depth, width: 3.6, rampDepth: 0.55
 }));
 export const onRideApproach = (x, z) => RIDE_APPROACHES.some(approach =>
@@ -39,7 +42,8 @@ export const RIDE_PERIMETERS = [
   { ride: 'wheel', x: MEGASAURUS.x, z: MEGASAURUS.z, halfWidth: 11, halfDepth: 11, gateHalfWidth: 2 },
   { ride: 'carousel', x: PREHISTORIC_PARADE.x, z: PREHISTORIC_PARADE.z, halfWidth: PREHISTORIC_PARADE.halfWidth, halfDepth: PREHISTORIC_PARADE.halfWidth, gateHalfWidth: 2 },
   { ride: 'bumblebee', x: BUMBLEBEE.x, z: BUMBLEBEE.z, halfWidth: BUMBLEBEE.halfWidth, halfDepth: BUMBLEBEE.halfWidth, gateHalfWidth: 2 },
-  { ride: 'webSlinger', x: WEB_SLINGER.x, z: WEB_SLINGER.z, halfWidth: WEB_SLINGER.halfWidth, halfDepth: WEB_SLINGER.halfWidth, gateHalfWidth: 2 }
+  { ride: 'webSlinger', x: WEB_SLINGER.x, z: WEB_SLINGER.z, halfWidth: WEB_SLINGER.halfWidth, halfDepth: WEB_SLINGER.halfWidth, gateHalfWidth: 2 },
+  { ride: 'teaParty', x: TEA_PARTY.x, z: TEA_PARTY.z, halfWidth: TEA_PARTY.halfWidth, halfDepth: TEA_PARTY.halfWidth, gateHalfWidth: 2.5 }
 ];
 export const RIDE_BARRIERS = RIDE_PERIMETERS.flatMap(({ ride, x, z, halfWidth, halfDepth, gateHalfWidth }) => {
   const frontZ = z + halfDepth;

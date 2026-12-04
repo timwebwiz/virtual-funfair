@@ -371,7 +371,42 @@ function buildPerformer(scene, x, z, color) {
   return { group, arms, baseY: group.position.y };
 }
 
-export function createMidwayAvenue(scene, date = new Date(), foodTentParts = null) {
+function walkwayArc(link, inner, outer, material, y, samples) {
+  const { x, z, radius, start, end } = link.curve;
+  const delta = end - start, count = Math.max(4, Math.ceil(Math.abs(delta) / (Math.PI / 2) * 32));
+  const positions = [], indices = [];
+  for (let i = 0; i <= count; i++) {
+    const angle = Math.abs(delta) * i / count;
+    let c = Math.cos(angle), s = Math.sin(angle);
+    if (samples && i > 0 && i < count) {
+      const quadrant = Math.floor(angle / (Math.PI / 2));
+      const index = (angle / (Math.PI / 2) - quadrant) * 32;
+      const lower = Math.min(31, Math.floor(index)), fraction = index - lower;
+      const a = samples[lower], b = samples[lower + 1];
+      let u = THREE.MathUtils.lerp(a[3], b[3], fraction), v = THREE.MathUtils.lerp(a[4], b[4], fraction);
+      const length = Math.hypot(u, v); u /= length; v /= length;
+      if (quadrant === 0) { c = u; s = v; }
+      else { c = -v; s = u; }
+    }
+    s *= Math.sign(delta);
+    const dx = Math.cos(start) * c - Math.sin(start) * s;
+    const dz = Math.sin(start) * c + Math.cos(start) * s;
+    for (const r of [inner, outer]) positions.push(x + dx * r, y, z + dz * r);
+    if (i < count) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      if (delta > 0) indices.push(a, c, b, b, c, d);
+      else indices.push(a, b, c, b, d, c);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices); geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.userData.curveSource = samples ? 'AngelScript' : 'fallback';
+  return mesh;
+}
+
+export function createMidwayAvenue(scene, date = new Date(), foodTentParts = null, walkwayCurve = null) {
   const season = midwaySeason(date);
   const palette = season.colors;
   const pavement = new THREE.MeshStandardMaterial({ color: '#30252a', roughness: 0.95 });
@@ -415,16 +450,9 @@ export function createMidwayAvenue(scene, date = new Date(), foodTentParts = nul
   const glowEdge = () => new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.4 });
   for (const link of MIDWAY_LINKS) {
     if (link.curve) {
-      const { x, z, radius, start, end } = link.curve;
-      // Rings are built in the XY plane and laid flat, which maps world angle a to ring angle -a.
-      const thetaStart = -Math.max(start, end), thetaLength = Math.abs(end - start);
-      const flat = (inner, outer, material, y) => {
-        const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 32, 1, thetaStart, thetaLength), material);
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.position.set(x, y, z);
-        return mesh;
-      };
-      const path = flat(radius - link.width / 2, radius + link.width / 2, pavement, 0.01);
+      const { radius } = link.curve;
+      const flat = (inner, outer, material, y) => walkwayArc(link, inner, outer, material, y, walkwayCurve);
+      const path = flat(radius - link.width / 2, radius + link.width / 2, pavement, 0.02);
       path.name = 'midwayRideConnection';
       path.userData.stepFree = true;
       scene.add(path);

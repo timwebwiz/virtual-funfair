@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { blockedPoint, findPath } from '../nav.js';
 import { createMidwayAvenue, midwaySeason } from '../public/midway-avenue.js';
-import { ARMBAND_BOOTHS, ARMBAND_BOOTH_RADIUS, ENTRANCE_FEATURES, ENTRANCE_FLOW, MIDWAY_ACCESSIBILITY, MIDWAY_ACCESSIBLE_REST_BAYS, MIDWAY_AVENUE, MIDWAY_BENCHES, MIDWAY_FOOD_STALLS, MIDWAY_FOOD_TABLES, MIDWAY_FOOD_TENTS, MIDWAY_FOOD_TIE_DOWNS, MIDWAY_LINKS, MIDWAY_OBSTACLES, MIDWAY_SHOPS, linkPoint } from '../public/midway-layout.js';
+import { ARMBAND_BOOTHS, ARMBAND_BOOTH_RADIUS, BUMBLEBEE_LINKS, ENTRANCE_FEATURES, ENTRANCE_FLOW, MIDWAY_ACCESSIBILITY, MIDWAY_ACCESSIBLE_REST_BAYS, MIDWAY_AVENUE, MIDWAY_BENCHES, MIDWAY_FOOD_STALLS, MIDWAY_FOOD_TABLES, MIDWAY_FOOD_TENTS, MIDWAY_FOOD_TIE_DOWNS, MIDWAY_LINKS, MIDWAY_OBSTACLES, MIDWAY_SHOPS, TEA_PARTY_LINKS, linkPoint, roundedWalkway } from '../public/midway-layout.js';
 import { PREHISTORIC_PARADE } from '../public/activities.js';
 import { createParkEntryArea } from '../public/park-entry.js';
 import { isGrassy } from '../public/nature-layout.js';
@@ -314,7 +314,6 @@ test('Midway Avenue is a clear north-south route with collision-matched shops an
     const route = findPath(tent.x + inward * 6, tent.z, table.x - Math.sign(table.x) * 2, table.z, 0.3);
     assert.ok(route.path.length, `picnic table inaccessible for ${table.tent}`);
   }
-  assert.equal(MIDWAY_LINKS.length, 7);
   for (const link of MIDWAY_LINKS) {
     for (let step = 0; step <= 10; step++) {
       const progress = step / 10;
@@ -323,6 +322,33 @@ test('Midway Avenue is a clear north-south route with collision-matched shops an
       assert.equal(blockedPoint(x, z, 0.3), false, `ride connection blocked at (${x}, ${z})`);
     }
   }
+});
+
+test('new ride routes have continuous tangent turns and clear walkway widths', () => {
+  for (const route of [TEA_PARTY_LINKS, BUMBLEBEE_LINKS]) {
+    assert.ok(route.some(link => link.curve));
+    for (let i = 0; i < route.length; i++) {
+      const link = route[i];
+      if (i) {
+        const previous = route[i - 1];
+        assert.ok(Math.hypot(previous.to.x - link.from.x, previous.to.z - link.from.z) < 1e-8);
+        const before = linkPoint(previous, 0.99999), after = linkPoint(link, 0.00001);
+        const a = { x: previous.to.x - before.x, z: previous.to.z - before.z };
+        const b = { x: after.x - link.from.x, z: after.z - link.from.z };
+        assert.ok((a.x * b.x + a.z * b.z) / (Math.hypot(a.x, a.z) * Math.hypot(b.x, b.z)) > 0.99999);
+      }
+      for (let step = 0; step <= 50; step++) {
+        const t = step / 50, p = linkPoint(link, t);
+        const before = linkPoint(link, Math.max(0, t - 0.00001));
+        const after = linkPoint(link, Math.min(1, t + 0.00001));
+        const dx = after.x - before.x, dz = after.z - before.z, length = Math.hypot(dx, dz);
+        for (const side of [-1, 0, 1]) {
+          assert.equal(blockedPoint(p.x - side * dz / length * link.width / 2, p.z + side * dx / length * link.width / 2, 0.3), false);
+        }
+      }
+    }
+  }
+  assert.throws(() => roundedWalkway([{ x: 0, z: 0 }, { x: 2, z: 0 }, { x: 2, z: 2 }], 1));
 });
 
 test('Midway Avenue signage and seasonal stage animate and respond to nearby players', () => {
@@ -396,7 +422,7 @@ test('Midway food tents render AngelScript models with staff, seating, lights, a
     readFile(new URL('../public/park-details.as', import.meta.url), 'utf8')
   ]);
   const runtime = await createRuntime({ wasmBinary: wasm });
-  const foodTentParts = buildParkDetails(runtime, script).foodTent;
+  const { foodTent: foodTentParts, walkwayCurve } = buildParkDetails(runtime, script);
   const previousDocument = globalThis.document;
   globalThis.document = {
     createElement: () => ({
@@ -412,7 +438,24 @@ test('Midway food tents render AngelScript models with staff, seating, lights, a
   };
   try {
     const scene = new THREE.Scene();
-    createMidwayAvenue(scene, new Date(2026, 6, 1), foodTentParts);
+    createMidwayAvenue(scene, new Date(2026, 6, 1), foodTentParts, walkwayCurve);
+    const curvedLinks = MIDWAY_LINKS.filter(link => link.curve);
+    for (const [curveData, source] of [[walkwayCurve, 'AngelScript'], [null, 'fallback']]) {
+      const pathsScene = source === 'AngelScript' ? scene : new THREE.Scene();
+      if (!curveData) createMidwayAvenue(pathsScene, new Date(2026, 6, 1));
+      const curves = pathsScene.children.filter(object => object.name === 'midwayRideConnection' && object.userData.curveSource);
+      assert.equal(curves.length, curvedLinks.length);
+      curves.forEach((path, i) => {
+        assert.equal(path.userData.curveSource, source);
+        const positions = path.geometry.getAttribute('position'), normals = path.geometry.getAttribute('normal');
+        assert.ok(normals.getY(0) > 0.99);
+        for (const [vertex, expected] of [[0, curvedLinks[i].from], [positions.count - 2, curvedLinks[i].to]]) {
+          const x = (positions.getX(vertex) + positions.getX(vertex + 1)) / 2;
+          const z = (positions.getZ(vertex) + positions.getZ(vertex + 1)) / 2;
+          assert.ok(Math.hypot(x - expected.x, z - expected.z) < 1e-5);
+        }
+      });
+    }
     const names = [], staff = [];
     scene.traverse(object => {
       names.push(object.name);

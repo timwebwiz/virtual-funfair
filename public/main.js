@@ -6,12 +6,14 @@ import { createEyeReflections } from './eye-reflections.js';
 import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat, effectiveMood, IDLE_EMOTE, balanceFor, stumbleRate, slopeSpeed, cognitiveLoad, focusState } from './playerstate.js';
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
 import { detectDevice, pollGamepad, QualityGovernor, applyParkQuality } from './device.js';
-import { Needs, FACILITIES, RIDES, BUMBLEBEE, WEB_SLINGER, MEGASAURUS, PREHISTORIC_PARADE, RIDE_APPROACHES, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, isWetFooting, scoreTiming, rideNameInSentence } from './activities.js';
+import { Needs, FACILITIES, RIDES, BUMBLEBEE, WEB_SLINGER, TEA_PARTY, MEGASAURUS, PREHISTORIC_PARADE, RIDE_APPROACHES, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, isWetFooting, scoreTiming, rideNameInSentence } from './activities.js';
 import { advanceMegasaurus, createMegasaurusCabin, createMegasaurusTheme } from './megasaurus.js';
 import { createPrehistoricParade } from './prehistoric-parade.js';
 import { createBumblebee, createBumblebeeClock } from './bumblebee.js';
 import { createWebSlinger } from './web-slinger.js';
+import { createTeaParty } from './tea-party.js';
 import { nonSlipMaterial } from './ride-surfaces.js';
+import { createRideSigns } from './ride-signage.js';
 import { paradeTravel } from './parade-motion.js';
 import { initArmband } from './armband.js';
 import { createNature } from './nature.js';
@@ -20,7 +22,6 @@ import { loadWildlifeModels } from './wildlife-models.js';
 import { addModelParts } from './model-parts.js';
 import { createSky } from './sky.js';
 import { createMidwayAvenue } from './midway-avenue.js';
-import { BUMBLEBEE_LINK } from './midway-layout.js';
 import { createParkEntryArea } from './park-entry.js';
 import { createParkEntrance } from './park-branding.js';
 import { localClockMinutes } from './park-hours.js';
@@ -157,7 +158,7 @@ function start(name, models) {
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(22, 64), new THREE.MeshStandardMaterial({ color: '#d9c9a3' }));
   plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.01; plaza.receiveShadow = true; scene.add(plaza);
-  const midwayAvenue = createMidwayAvenue(scene, undefined, parkDetails?.foodTent);
+  const midwayAvenue = createMidwayAvenue(scene, undefined, parkDetails?.foodTent, parkDetails?.walkwayCurve);
   const parkEntry = createParkEntryArea(scene);
   const mascot = createParkMascot(scene, parkDetails, midwayAvenue.season);
 
@@ -227,15 +228,17 @@ function start(name, models) {
   }
 
   const beacons = Object.keys(RIDES).map(() => new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), new THREE.MeshStandardMaterial({ color: '#ffb000', emissive: '#ffb000' })));
-  beacons[0].position.set(MEGASAURUS.x, 25, MEGASAURUS.z); beacons[1].position.set(PREHISTORIC_PARADE.x, 9.2, PREHISTORIC_PARADE.z); beacons[2].position.set(BUMBLEBEE.x, 6, BUMBLEBEE.z); beacons[3].position.set(WEB_SLINGER.x, 6, WEB_SLINGER.z); beacons.forEach(b => { b.visible = false; scene.add(b); });
+  beacons[0].position.set(MEGASAURUS.x, 25, MEGASAURUS.z); beacons[1].position.set(PREHISTORIC_PARADE.x, 9.2, PREHISTORIC_PARADE.z); beacons[2].position.set(BUMBLEBEE.x, 6, BUMBLEBEE.z); beacons[3].position.set(WEB_SLINGER.x, 6, WEB_SLINGER.z); beacons[4].position.set(TEA_PARTY.x, 6, TEA_PARTY.z); beacons.forEach(b => { b.visible = false; scene.add(b); });
 
   const parade = createPrehistoricParade(scene, parkDetails, parkAudio.playDinosaurCall, parkAudio.playFoliageRustle);
   const { carousel, seats: paradeSeats, restraints: paradeRestraints } = parade;
   let paradeTargetAngle = null, paradeElapsed = 0;
   const bumblebee = createBumblebee(scene, parkDetails);
   const webSlinger = createWebSlinger(scene, parkDetails);
+  const teaParty = createTeaParty(scene, parkDetails);
   const beeClock = createBumblebeeClock();
-  let spiderElapsed = 0;
+  let spiderElapsed = 0, teaElapsed = 0;
+  const teaAngles = Array(TEA_PARTY.cars).fill(0);
   const parkCameras = createParkCameras(scene, cabins, paradeSeats, innerWidth / innerHeight);
   addEventListener('resize', () => parkCameras.resize(innerWidth / innerHeight));
 
@@ -359,7 +362,7 @@ function start(name, models) {
     marker.position.set(f.x, heightAt(f.x, f.z), f.z); scene.add(marker);
   }
   const buildRideApproach = ({ ride, x, z: entranceZ, depth, width, rampDepth }) => {
-    const color = { wheel: '#e63946', carousel: '#e9b949', bumblebee: '#f4accb', webSlinger: '#984ed1' }[ride], treadSurface = nonSlipMaterial('#c4a574');
+    const color = { wheel: '#e63946', carousel: '#e9b949', bumblebee: '#f4accb', webSlinger: '#984ed1', teaParty: '#e65da7' }[ride], treadSurface = nonSlipMaterial('#c4a574');
     const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, depth), treadSurface);
     deck.name = `nonSlipApproach:${ride}`;
     deck.position.set(x, 0.08, entranceZ - depth / 2); deck.receiveShadow = true; scene.add(deck);
@@ -398,11 +401,6 @@ function start(name, models) {
     scene.add(pathEdges);
   };
   RIDE_APPROACHES.forEach(buildRideApproach);
-  const { from: beeFrom, to: beeTo, width: beeWidth } = BUMBLEBEE_LINK;
-  const beePath = new THREE.Mesh(new THREE.PlaneGeometry(Math.hypot(beeTo.x - beeFrom.x, beeTo.z - beeFrom.z), beeWidth), new THREE.MeshStandardMaterial({ color: '#e8d8c8' }));
-  beePath.rotation.set(-Math.PI / 2, 0, Math.atan2(beeFrom.z - beeTo.z, beeTo.x - beeFrom.x));
-  beePath.position.set((beeFrom.x + beeTo.x) / 2, 0.035, (beeFrom.z + beeTo.z) / 2);
-  scene.add(beePath);
   for (const barrier of RIDE_BARRIERS) {
     const material = new THREE.MeshStandardMaterial({ color: '#f1b51c', roughness: 0.6, metalness: 0.25 });
     for (const y of [0.28, 0.68, 1.08]) {
@@ -417,36 +415,6 @@ function start(name, models) {
       post.castShadow = true; scene.add(post);
     }
   }
-  const buildRideSafetySign = (ride, key) => {
-    const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#17233c'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = PARK_GLOW_BLUE; ctx.lineWidth = 12; ctx.strokeRect(6, 6, 500, 244);
-    ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = 'bold 34px system-ui';
-    ctx.fillText(ride.label.toUpperCase(), 256, 42);
-    ctx.font = '20px system-ui'; ctx.fillText(ride.theme, 256, 69);
-    ctx.fillStyle = '#fff1cf'; ctx.fillRect(34, 82, 444, 40);
-    ctx.fillStyle = '#17233c'; ctx.font = 'bold 24px system-ui';
-    ctx.fillText(`${ride.ticketCost} VIRTUAL TICKETS PER RIDE`, 256, 110);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui';
-    ctx.fillText('Wait for the operator signal', 256, 147);
-    ctx.fillText('Two operators check all restraints', 256, 173);
-    ctx.fillText('Stay seated until stopped; exit when directed', 256, 199);
-    ctx.font = '14px system-ui'; ctx.fillStyle = '#ffe49a';
-    ctx.fillText('Virtual ride · Assistance call box nearby', 256, 229);
-    const texture = new THREE.CanvasTexture(canvas), sign = new THREE.Group();
-    sign.name = `rideSafetySign:${key}`;
-    const postMaterial = new THREE.MeshStandardMaterial({ color: '#555b66', metalness: 0.35 });
-    for (const x of [-1.4, 1.4]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.2, 8), postMaterial);
-      post.position.set(x, 1.1, 0); post.castShadow = true; sign.add(post);
-    }
-    const board = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.7, 0.18), new THREE.MeshStandardMaterial({ color: '#17233c', emissive: PARK_GLOW_BLUE, emissiveIntensity: 0.35 }));
-    board.position.y = 2.1; board.castShadow = true; sign.add(board);
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.5), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
-    face.position.set(0, 2.1, 0.1); sign.add(face);
-    sign.position.set(ride.x + 4.8, 0, ride.z + 1.5); scene.add(sign);
-  };
   const buildRideCallBox = (ride, key) => {
     const box = new THREE.Group();
     box.name = `rideCallBox:${key}`;
@@ -459,9 +427,10 @@ function start(name, models) {
     const speaker = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.05), new THREE.MeshStandardMaterial({ color: '#aeb8c4' }));
     speaker.position.set(0, 1.03, 0.29); box.add(speaker);
     box.add(nameTag('Emergency / assistance'));
-    box.position.set(ride.x - 4.8, 0, ride.z + 1.5); scene.add(box);
+    box.position.set(ride.x - 4.8, 0, ride.z + (key === 'teaParty' ? 2.8 : 1.5)); scene.add(box);
   };
-  Object.entries(RIDES).forEach(([key, ride]) => { buildRideSafetySign(ride, key); buildRideCallBox(ride, key); });
+  createRideSigns(scene);
+  Object.entries(RIDES).forEach(([key, ride]) => buildRideCallBox(ride, key));
   const ladder = new THREE.Group(), ladderMaterial = new THREE.MeshStandardMaterial({ color: '#bd6b34', roughness: 0.7 });
   for (const x of [-0.5, 0.5]) ladder.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.12, LADDER.height + 0.4, 0.12), ladderMaterial), x, LADDER.height / 2, 0));
   for (let y = 0.3; y < LADDER.height; y += 0.4) ladder.add(at(new THREE.Mesh(new THREE.BoxGeometry(1, 0.09, 0.12), ladderMaterial), 0, y, 0));
@@ -497,7 +466,7 @@ function start(name, models) {
     }
     litterMeshes.forEach((mesh, id) => { if (!live.has(id)) { scene.remove(mesh); litterMeshes.delete(id); } });
   };
-  let rideFault = [0, 0, 0, 0], rideOperations = {};
+  let rideFault = Object.keys(RIDES).map(() => 0), rideOperations = {};
   const playRideCue = (emergency, ride) => {
     parkAudio.playRideCue(emergency, ride);
   };
@@ -676,10 +645,18 @@ function start(name, models) {
     else if (m.t === 'npcs') {
       parkSnapshot = true;
       const previousRideOperations = rideOperations;
-      weather = m.w; syncLitter(m.l || []); rideFault = m.r || [0, 0, 0, 0]; rideOperations = m.ops || {};
+      weather = m.w; syncLitter(m.l || []); rideFault = m.r || Object.keys(RIDES).map(() => 0); rideOperations = m.ops || {};
       beeClock.sync(rideOperations.bumblebee);
       if (rideOperations.webSlinger?.phase === 'running') spiderElapsed = rideOperations.webSlinger.elapsed ?? 0;
       else if (rideOperations.webSlinger?.phase !== 'stopped') spiderElapsed = 0;
+      const teaOp = rideOperations.teaParty;
+      if (teaOp?.phase === 'running') teaElapsed = teaOp.elapsed ?? 0;
+      else if (teaOp?.phase === 'unloading') teaElapsed = TEA_PARTY.cycleSeconds;
+      else if (teaOp?.phase !== 'stopped') teaElapsed = 0;
+      if (teaOp?.cups) teaOp.cups.forEach((cup, i) => {
+        const difference = Math.atan2(Math.sin(cup.angle - teaAngles[i]), Math.cos(cup.angle - teaAngles[i]));
+        teaAngles[i] += difference * 0.6;
+      });
       parkCameras.setDrone(m.securityDrone);
       for (const key of Object.keys(RIDES)) {
         const phase = rideOperations[key]?.phase;
@@ -701,7 +678,7 @@ function start(name, models) {
       }
       $('cl').textContent = m.cl; {
         const keys = Object.keys(RIDES), names = keys.map(key => RIDES[key].label);
-        const closed = rideFault.map((v, i) => v ? names[i] + (v === 2 ? ' (MAJOR FAULT)' : ' (closed)') : null).filter(Boolean);
+        const closed = rideFault.map((v, i) => v ? names[i] + (v === 2 ? ' (MAJOR FAULT)' : ' (closed)') : rideOperations[keys[i]]?.staffed === false ? names[i] + ' (awaiting operators)' : null).filter(Boolean);
         const phases = { loading: 'Boarding', checking: 'Checks', running: 'Operating', unloading: 'Unloading', inspection: 'Inspection', drill: 'Safety drill', stopped: 'Stopped' };
         $('rd').textContent = closed.length ? 'Closed: ' + closed.join(', ') : keys.map((key, i) => {
           const op = rideOperations[key] || {};
@@ -743,7 +720,7 @@ function start(name, models) {
         if (m.accountTickets && Number.isSafeInteger(m.ticketsRemaining)) $('ticketBalance').textContent = `${m.ticketsRemaining} virtual tickets`;
         $('hud').textContent = `Boarding is open for ${rideNameInSentence(RIDES[riding])}. ${m.ticketCost} tickets spent; ${m.ticketsRemaining} remain. Two different operators will check restraints before dispatch.`;
       }
-      else { rideHudStage = ''; activity = ''; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
+      else { rideHudStage = ''; activity = ''; $('teaSteer').value = '0'; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
     }
     else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture, parkDetails?.avatar); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; delete u.parts; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
     else if (m.t === 'move') { const g = others.get(m.id); if (g) Object.assign(g.userData, { tx: m.x, ty: m.y || 0, tz: m.z, try: m.ry, s: m.s }); }
@@ -766,12 +743,14 @@ function start(name, models) {
   const updateRideSafetyControls = () => {
     safetyRideKey = riding || Object.keys(RIDES).find(key => Math.hypot(me.position.x - RIDES[key].x, me.position.z - RIDES[key].z) <= 6) || null;
     $('rideSafetyControls').style.display = safetyRideKey ? 'block' : 'none';
+    $('teaControls').hidden = riding !== 'teaParty';
     if (safetyRideKey) {
       $('rideSafetyTitle').textContent = `${RIDES[safetyRideKey].label} support · game simulation only`;
       $('rideEmergency').disabled = !!meDown;
       $('rideAssist').disabled = !!meDown;
     }
   };
+  $('teaSteerStop').onclick = () => { $('teaSteer').value = '0'; };
   $('rideEmergency').onclick = () => {
     const key = safetyRideKey;
     if (!key || ws.readyState !== 1) return;
@@ -908,7 +887,7 @@ function start(name, models) {
   chat.onkeydown = e => { if (e.key === 'Enter' && chat.value) { const cm = moodFromChat(chat.value); if (cm) { chatMood = cm; chatMoodUntil = performance.now() + 8000; } ws.send(JSON.stringify({ t: 'chat', text: chat.value })); $('hud').textContent = `${name}: ${chat.value}`; chat.value = ''; chat.blur(); } };
   const armband = initArmband({
     onAccountChange: signedIn => syncParkAccount(signedIn, signedIn),
-    getState: () => ({ position: me.position, name, avatar, activity, needs, interest: avatar.interest, mood: avatar.mood, faults: rideFault, weather, xp, connected: ws.readyState === 1 && parkSnapshot, players: [...others.values()].map(g => g.userData.name) }),
+    getState: () => ({ position: me.position, name, avatar, activity, needs, interest: avatar.interest, mood: avatar.mood, faults: rideFault.map((fault, i) => fault || (rideOperations[Object.keys(RIDES)[i]]?.staffed === false ? 1 : 0)), weather, xp, connected: ws.readyState === 1 && parkSnapshot, players: [...others.values()].map(g => g.userData.name) }),
     support: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; callMaint(); return 'In-game maintenance requested; this is only a simulation.'; },
     emergency: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; if (meDown) return 'Your avatar is already down.'; critical(); return 'Simulated emergency triggered for your avatar; no real responders are contacted.'; },
     setMood: mood => {
@@ -1018,7 +997,7 @@ function start(name, models) {
   if (dev.lowEnd) applyQuality(1);
 
   // ---------- Loop ----------
-  const clock = new THREE.Clock(); let sent = 0, lastEyeReflection = -Infinity;
+  const clock = new THREE.Clock(); let sent = 0, teaSent = 0, lastEyeReflection = -Infinity;
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
     const pad = pollGamepad();
@@ -1033,6 +1012,10 @@ function start(name, models) {
     let dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x + (padEnabled ? pad.x : 0);
     let dz = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0) + joy.y + (padEnabled ? pad.y : 0);
     const now = performance.now(), len = Math.hypot(dx, dz), moving = len > 0.05;
+    if (riding === 'teaParty' && rideOperations.teaParty?.phase === 'running' && now - teaSent >= 100 && ws.readyState === 1) {
+      const steering = armband.isOpen() || webcamsOpen || document.hidden ? 0 : Math.max(-1, Math.min(1, dx || Number($('teaSteer').value)));
+      ws.send(JSON.stringify({ t: 'tea-steer', value: steering })); teaSent = now;
+    }
     const frozen = meDown || now < lockUntil || !!riding || armband.isOpen() || webcamsOpen;
     if (frozen) { dx = dz = 0; }
     if (meDown && activity && !riding) cancelActivity();
@@ -1108,8 +1091,13 @@ function start(name, models) {
     bumblebee.update(beeClock.advance(dt), rideOperations.bumblebee?.cycle || 1);
     if (rideOperations.webSlinger?.phase === 'running') spiderElapsed = Math.min(WEB_SLINGER.cycleSeconds, spiderElapsed + dt);
     webSlinger.update(spiderElapsed, rideOperations.webSlinger?.cycle || 1);
+    if (rideOperations.teaParty?.phase === 'running') {
+      teaElapsed = Math.min(TEA_PARTY.cycleSeconds, teaElapsed + dt);
+      rideOperations.teaParty.cups?.forEach((cup, i) => { teaAngles[i] += cup.speed * dt; });
+    }
+    teaParty.update(teaElapsed, teaAngles, rideOperations.teaParty?.phase, dt);
     if (riding) {
-      const seat = riding === 'wheel' ? cabins[rideSeat] : riding === 'carousel' ? paradeSeats[rideSeat] : riding === 'bumblebee' ? bumblebee.seats[rideSeat] : webSlinger.seats[rideSeat];
+      const seat = riding === 'wheel' ? cabins[rideSeat] : riding === 'carousel' ? paradeSeats[rideSeat] : riding === 'bumblebee' ? bumblebee.seats[rideSeat] : riding === 'webSlinger' ? webSlinger.seats[rideSeat] : teaParty.seats[rideSeat];
       seat.getWorldPosition(me.position);
       me.position.y += riding === 'wheel' ? -0.5 : 0.4;
       vy = 0;
@@ -1244,6 +1232,7 @@ function start(name, models) {
     animateRestraints(paradeRestraints, rideOperations.carousel, -0.85);
     animateRestraints(bumblebee.restraints, rideOperations.bumblebee, -0.85);
     animateRestraints(webSlinger.restraints, rideOperations.webSlinger, -0.85);
+    animateRestraints(teaParty.restraints, rideOperations.teaParty, -0.85);
     wheelLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 1.1 + (rideOperations.wheel?.phase === 'running' && Math.sin(t * 5 + i) > 0 ? 0.7 : 0); });
     updateRideSafetyControls();
     beacons.forEach((b, i) => { const v = rideFault[i]; b.visible = !!v; if (v) { b.material.color.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissive.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissiveIntensity = Math.sin(t * 8) > 0 ? 3 : 0.3; } });

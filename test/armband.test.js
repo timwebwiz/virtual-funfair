@@ -48,8 +48,9 @@ test('recommendations prioritize needs and avoid recommending closed rides', () 
   assert.match(recommendation(base), /Prehistoric Parade/);
   assert.match(recommendation({ ...base, needs: { ...base.needs, water: 10 } }), /Drinks/);
   assert.match(recommendation({ ...base, interest: 'games' }), /game/i);
-  assert.match(recommendation({ ...base, favorite: 'bumblebee', faults: [1, 1, 1, 1] }), /All rides are closed/);
-  assert.match(recommendation({ ...base, favorite: 'bumblebee', faults: [1, 1, 1, 0] }), /Web Slinger/);
+  assert.match(recommendation({ ...base, favorite: 'bumblebee', faults: [1, 1, 1, 1, 1] }), /All rides are closed/);
+  assert.match(recommendation({ ...base, favorite: 'bumblebee', faults: [1, 1, 1, 0, 1] }), /Web Slinger/);
+  assert.match(recommendation({ ...base, favorite: 'bumblebee', faults: [1, 1, 1, 1, 0] }), /Tea Party/);
   assert.match(recommendation({ ...base, favorite: 'wheel', faults: [1, 1, 0] }), /Flight of the Bumblebee/);
 });
 

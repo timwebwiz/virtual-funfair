@@ -305,6 +305,73 @@ void build(int kind) {
       float speedSlope = 32.0 * u * (1.0 - u) * (1.0 - 2.0 * u);
       part(0, 0, u, travel, speed, 1, 1, 1, speedSlope);
     }
+  } else if (kind == 28) {
+    // Radial profile for an open cup, from foot to lip and back to the inner floor.
+    part(0, 0, 0.00, 0.18, 0, 1, 1, 1, 0);
+    part(0, 0, 0.85, 0.18, 0, 1, 1, 1, 0);
+    part(0, 0, 1.12, 0.35, 0, 1, 1, 1, 0);
+    part(0, 0, 1.42, 1.45, 0, 1, 1, 1, 0);
+    part(0, 0, 1.30, 1.45, 0, 1, 1, 1, 0);
+    part(0, 0, 1.00, 0.42, 0, 1, 1, 1, 0);
+    part(0, 0, 0.00, 0.42, 0, 1, 1, 1, 0);
+  } else if (kind == 29) {
+    // Floral appliques and a looping handle for each oversized cup.
+    part(0, 0, 0, 0.95, 1.31, 0.12, 0.12, 0.08, 0);
+    part(0, 1, 0.93, 0.95, 0.93, 0.10, 0.12, 0.10, 0);
+    part(0, 0, 1.31, 0.95, 0, 0.08, 0.12, 0.12, 0);
+    part(0, 1, 0.93, 0.95, -0.93, 0.10, 0.12, 0.10, 0);
+    part(0, 0, 0, 0.95, -1.31, 0.12, 0.12, 0.08, 0);
+    part(0, 1, -0.93, 0.95, -0.93, 0.10, 0.12, 0.10, 0);
+    part(0, 0, -1.31, 0.95, 0, 0.08, 0.12, 0.12, 0);
+    part(0, 1, -0.93, 0.95, 0.93, 0.10, 0.12, 0.10, 0);
+    part(0, 1, 1.52, 1.02, 0, 0.38, 0.09, 0.09, 0.65);
+    part(0, 1, 1.52, 0.45, 0, 0.38, 0.09, 0.09, -0.65);
+    part(0, 1, 1.79, 0.73, 0, 0.09, 0.35, 0.09, 0);
+  } else if (kind == 30) {
+    // Chester: striped body, pointed ears, eyes and a wide grin.
+    part(0, 0, 0, 0.65, 0, 0.65, 0.55, 0.48, 0);
+    part(0, 1, 0, 1.28, 0, 0.65, 0.48, 0.42, 0);
+    for (int side = -1; side <= 1; side += 2) {
+      part(0, 1, side * 0.48, 1.65, 0, 0.18, 0.36, 0.16, side * -0.35);
+      part(0, 2, side * 0.25, 1.4, 0.38, 0.12, 0.10, 0.06, 0);
+    }
+    part(0, 2, 0, 1.05, 0.41, 0.43, 0.11, 0.06, 0);
+    part(0, 1, 0.7, 0.72, -0.1, 0.65, 0.13, 0.13, 0.7);
+  } else if (kind == 31) {
+    // Mad Hatter: coat, head, oversized hat and hatband.
+    part(0, 0, 0, 0.75, 0, 0.45, 0.65, 0.3, 0);
+    part(0, 1, 0, 1.65, 0, 0.32, 0.38, 0.3, 0);
+    part(0, 2, 0, 2.03, 0, 0.68, 0.10, 0.5, 0);
+    part(0, 2, 0, 2.45, 0, 0.45, 0.48, 0.4, -0.1);
+    part(0, 3, 0, 2.12, 0.02, 0.48, 0.08, 0.42, 0);
+  } else if (kind == 32) {
+    // Alice: blue dress, white apron, head and golden hair.
+    part(0, 0, 0, 0.65, 0, 0.5, 0.65, 0.35, 0);
+    part(0, 1, 0, 0.7, 0.31, 0.32, 0.45, 0.08, 0);
+    part(0, 2, 0, 1.6, 0, 0.32, 0.38, 0.3, 0);
+    part(0, 3, 0, 1.87, -0.06, 0.38, 0.25, 0.35, 0);
+    part(0, 3, -0.3, 1.45, -0.1, 0.12, 0.55, 0.2, 0);
+    part(0, 3, 0.3, 1.45, -0.1, 0.12, 0.55, 0.2, 0);
+  } else if (kind == 33) {
+    // Oversized teapot above the tea-party figures.
+    part(0, 0, 0, 0, 0, 0.9, 0.7, 0.75, 0);
+    part(0, 1, 0, 0.68, 0, 0.55, 0.10, 0.48, 0);
+    part(0, 1, 0, 0.83, 0, 0.16, 0.16, 0.16, 0);
+    part(0, 0, 1.02, 0.25, 0, 0.65, 0.18, 0.18, 0.5);
+    part(0, 1, -1.02, 0.45, 0, 0.45, 0.08, 0.08, 0.6);
+    part(0, 1, -1.02, -0.35, 0, 0.45, 0.08, 0.08, -0.6);
+    part(0, 1, -1.35, 0.05, 0, 0.08, 0.45, 0.08, 0);
+  } else if (kind == 34) {
+    // Unit quarter-circle samples for smooth walkway turns.
+    for (int i = 0; i <= 32; i++) {
+      float t = i / 32.0;
+      float a = t * 1.57079632679;
+      float a2 = a * a;
+      float c = 1.0 - a2 / 2.0 + a2 * a2 / 24.0 - a2 * a2 * a2 / 720.0 + a2 * a2 * a2 * a2 / 40320.0 - a2 * a2 * a2 * a2 * a2 / 3628800.0;
+      float s = a * (1.0 - a2 / 6.0 + a2 * a2 / 120.0 - a2 * a2 * a2 / 5040.0 + a2 * a2 * a2 * a2 / 362880.0);
+      if (i == 32) { c = 0; s = 1; }
+      part(0, 0, t, c, s, 1, 1, 1, 0);
+    }
   } else if (kind >= 100 && kind <= 116) {
     // Counter-rotation samples keep the hanging capsule level as the wheel turns.
     float angle = (kind - 100) * 0.3926990817;

@@ -159,6 +159,20 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   assert.match((await stopped).text, /responders are on the way/i);
   assert.deepEqual(await ejected, { t: 'ride', ride: null, x: RIDES.wheel.x, z: RIDES.wheel.z });
 
+  const beeApproach = nextMessage(a, m => m.t === 'move' && m.x === RIDES.bumblebee.x && m.z === RIDES.bumblebee.z);
+  b.send(JSON.stringify({ t: 'move', x: RIDES.bumblebee.x, z: RIDES.bumblebee.z, ry: 0 }));
+  await beeApproach;
+  const beeBoard = nextMessage(b, m => m.t === 'ride' && m.ride === 'bumblebee');
+  b.send(JSON.stringify({ t: 'ride', ride: 'bumblebee' }));
+  assert.equal((await beeBoard).seat, 0);
+  const beePosition = nextMessage(a, m => m.t === 'move' && m.x === 45.7 && m.z === 0);
+  b.send(JSON.stringify({ t: 'move', x: 45.7, y: 3, z: 0, s: { activity: 'ride' } }));
+  assert.equal((await beePosition).y, 3);
+  const beeLeft = nextMessage(b, m => m.t === 'ride' && m.ride === null);
+  b.send(JSON.stringify({ t: 'ride', ride: null }));
+  const beeExit = await beeLeft;
+  assert.deepEqual([beeExit.x, beeExit.z], [RIDES.bumblebee.x, RIDES.bumblebee.z]);
+
   const carouselApproach = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === RIDES.carousel.x && m.z === RIDES.carousel.z);
   a.send(JSON.stringify({ t: 'move', x: RIDES.carousel.x, z: RIDES.carousel.z, ry: 0 }));
   await carouselApproach;

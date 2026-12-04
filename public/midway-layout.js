@@ -93,6 +93,7 @@ export const ENTRANCE_FLOW = {
 const CURVE_RADIUS = 4;
 const linkWidth = 3.4;
 const straight = (from, to) => ({ from, to, width: linkWidth });
+export const BUMBLEBEE_LINK = straight({ x: 16, z: 17 }, { x: RIDES.bumblebee.x, z: RIDES.bumblebee.z });
 // Quarter-turn arc: `start`/`end` are angles (radians) around the centre, travelling from `from` to `to`.
 const turn = (center, start, end) => ({
   from: { x: center.x + CURVE_RADIUS * Math.cos(start), z: center.z + CURVE_RADIUS * Math.sin(start) },

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Needs, FACILITIES, RIDES, MEGASAURUS, PREHISTORIC_PARADE, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, scoreTiming, withinMegasaurusRide, withinPrehistoricParade } from '../public/activities.js';
+import { Needs, FACILITIES, RIDES, RIDE_APPROACHES, MEGASAURUS, PREHISTORIC_PARADE, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, onRideApproach, isWetFooting, scoreTiming, withinMegasaurusRide, withinPrehistoricParade } from '../public/activities.js';
 import { Vitals } from '../public/playerstate.js';
 import { buildAvatar, animateAvatar } from '../public/avatar.js';
 import { World } from '../npc.js';
@@ -84,6 +84,19 @@ test('every ride has a name, theme, theme color and five-ticket price', () => {
     assert.ok(ride.theme);
     assert.match(ride.themeColor, /^#[0-9a-f]{6}$/i);
     assert.equal(ride.ticketCost, 5);
+  }
+});
+
+test('rain traction protection is limited to ride boarding surfaces and ramps', () => {
+  assert.deepEqual(RIDE_APPROACHES.map(approach => approach.ride), Object.keys(RIDES));
+  for (const a of RIDE_APPROACHES) {
+    for (const z of [a.z, a.z - a.depth / 2, a.z - a.depth - a.rampDepth / 2]) {
+      assert.equal(onRideApproach(a.x, z), true);
+      assert.equal(isWetFooting('rain', a.x, z), false);
+    }
+    assert.equal(onRideApproach(a.x + a.width / 2 + 0.01, a.z), false);
+    assert.equal(isWetFooting('rain', a.x, a.z + 0.3), true);
+    assert.equal(isWetFooting('clear', a.x, a.z + 0.3), false);
   }
 });
 

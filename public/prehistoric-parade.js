@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PREHISTORIC_PARADE } from './activities.js';
 import { addModelParts } from './model-parts.js';
 import { PARK_BRAND, PARK_GLOW_BLUE } from './park-brand.js';
+import { nonSlipMaterial } from './ride-surfaces.js';
 
 const material = color => new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
 const foliageMaterials = ['#715333', '#4b873a', '#285c32'].map(material);
@@ -79,7 +80,8 @@ export function createPrehistoricParade(scene, details, playCall = () => {}, pla
   const platform = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 10.5, 0.4, 64), material('#5e4d35'));
   platform.name = 'paradePlatform';
   carousel.add(platform);
-  const ground = new THREE.Mesh(new THREE.CylinderGeometry(10.1, 10.1, 0.04, 64), material('#637a3f'));
+  const ground = new THREE.Mesh(new THREE.CylinderGeometry(10.1, 10.1, 0.04, 64), nonSlipMaterial('#637a3f'));
+  ground.name = 'paradeNonSlipDeck';
   ground.position.y = 0.22;
   carousel.add(ground);
   if (details?.paradePlatform) addModelParts(carousel, details.paradePlatform, [material('#587443'), material('#82745d')], 'scriptedParadePlatform');

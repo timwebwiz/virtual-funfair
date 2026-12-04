@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { PARK_BRAND, PARK_GLOW_BLUE } from './park-brand.js';
 import { MEGASAURUS } from './activities.js';
 import { addModelParts } from './model-parts.js';
+import { nonSlipMaterial } from './ride-surfaces.js';
 
 const capsule = new THREE.CapsuleGeometry(1, 2, 6, 16).rotateZ(Math.PI / 2);
 const sphere = new THREE.SphereGeometry(1, 16, 12);
+const cabinFloor = nonSlipMaterial('#47525d');
 const materials = [
   new THREE.MeshStandardMaterial({ color: '#bcefff', transparent: true, opacity: 0.18, roughness: 0.12, metalness: 0.05, depthWrite: false }),
   new THREE.MeshStandardMaterial({ color: '#47525d', roughness: 0.7 }),
@@ -23,8 +25,8 @@ export function createMegasaurusCabin(parts = fallback) {
   const cabin = new THREE.Group();
   cabin.name = 'megasaurusCabin';
   for (const [shape, color, x, y, z, sx, sy, sz, rotation] of parts) {
-    const mesh = new THREE.Mesh(shape === 1 ? capsule : sphere, materials[color]);
-    mesh.name = shape === 1 ? 'megasaurusPanoramicShell' : 'megasaurusCabinDetail';
+    const mesh = new THREE.Mesh(shape === 1 ? capsule : sphere, color === 1 ? cabinFloor : materials[color]);
+    mesh.name = color === 1 ? 'megasaurusNonSlipFloor' : shape === 1 ? 'megasaurusPanoramicShell' : 'megasaurusCabinDetail';
     mesh.position.set(x, y, z);
     mesh.scale.set(sx, sy, sz);
     mesh.rotation.z = rotation;

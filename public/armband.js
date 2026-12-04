@@ -222,8 +222,10 @@ export function recommendation({ needs, interest, faults, favorite }) {
   if (interest === 'games') return 'Try the Target game or Ball game.';
   if (interest === 'food') return 'Visit the Food facility.';
   if (interest === 'relaxing') return 'Try resting or exploring the plaza.';
-  if (favorite && !(favorite === 'wheel' && faults[0]) && !(favorite === 'carousel' && faults[1])) return `Your favorite: ${place(favorite)?.label || 'park plaza'}.`;
-  return faults.every(Boolean) ? 'Both rides are closed; try a plaza game.' : `Try the open ${faults[0] ? RIDES.carousel.label : RIDES.wheel.label}.`;
+  const keys = Object.keys(RIDES), favoriteIndex = keys.indexOf(favorite);
+  if (favorite && (favoriteIndex < 0 || !faults[favoriteIndex])) return `Your favorite: ${place(favorite)?.label || 'park plaza'}.`;
+  const open = keys.find((key, index) => !faults[index]);
+  return open ? `Try the open ${RIDES[open].label}.` : 'All rides are closed; try a plaza game.';
 }
 
 export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea, customize, onAccountChange }) {

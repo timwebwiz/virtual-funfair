@@ -1,5 +1,5 @@
 import { RIDE_PERIMETERS, LADDER } from './activities.js';
-import { ARMBAND_BOOTHS, ARMBAND_BOOTH_RADIUS, ENTRANCE_FLOW, MIDWAY_AVENUE, MIDWAY_LINKS, MIDWAY_OBSTACLES, distanceToLink } from './midway-layout.js';
+import { ARMBAND_BOOTHS, ARMBAND_BOOTH_RADIUS, BUMBLEBEE_LINK, ENTRANCE_FLOW, MIDWAY_AVENUE, MIDWAY_LINKS, MIDWAY_OBSTACLES, distanceToLink } from './midway-layout.js';
 import { STATIONS } from './park-layout.js';
 import { MUD } from './terrain.js';
 
@@ -30,6 +30,7 @@ export function isGrassy(x, z) {
   if (Math.abs(x - ENTRANCE_FLOW.pickUp.x) <= 3 && Math.abs(z - ENTRANCE_FLOW.pickUp.z) <= 4.5) return false;
   if (Math.abs(x - MIDWAY_AVENUE.x) < MIDWAY_AVENUE.width / 2 + 0.5 && z >= MIDWAY_AVENUE.north && z <= MIDWAY_AVENUE.south) return false;
   if (MIDWAY_LINKS.some(link => distanceToLink(link, x, z) < link.width / 2 + 0.5)) return false;
+  if (distanceToLink(BUMBLEBEE_LINK, x, z) < BUMBLEBEE_LINK.width / 2 + 0.5) return false;
   if (MIDWAY_OBSTACLES.some(o => Math.abs(x - o.x) < o.halfWidth + 0.5 && Math.abs(z - o.z) < o.halfDepth + 0.5)) return false;
   if (ARMBAND_BOOTHS.some(booth => Math.hypot(x - booth.x, z - booth.z) < ARMBAND_BOOTH_RADIUS + 0.8)) return false;
   if (RIDE_PERIMETERS.some(p => Math.abs(x - p.x) < p.halfWidth + 2 && Math.abs(z - p.z) < p.halfDepth + 2)) return false;

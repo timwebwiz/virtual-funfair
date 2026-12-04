@@ -220,6 +220,26 @@ void build(int kind) {
       part(0, 1, -9.1 + (i * i) * 0.45, 0.12, i * 3.8, 0.45, 0.30, 0.8, 0);
       part(0, 1, 9.1 - (i * i) * 0.45, 0.12, i * 3.8, 0.45, 0.30, 0.8, 0);
     }
+  } else if (kind == 20) {
+    // Sculpted lower egg, stripes, wings and antennae; seats are mounted above the shell.
+    part(0, 0, 0, 0.62, 0, 2.0, 0.72, 2.0, 0);
+    part(0, 1, 0, 0.72, 0, 2.02, 0.27, 2.02, 0);
+    part(0, 0, 0, 0.92, 0, 1.94, 0.26, 1.94, 0);
+    for (int side = -1; side <= 1; side += 2) {
+      part(0, 0, side * 1.7, 1.8, 0, 0.28, 1.65, 1.0, side * 0.14);
+      part(0, 1, side * 1.78, 1.25, 0, 0.23, 0.25, 1.02, 0);
+      part(0, 2, side * 1.85, 1.08, -0.5, 0.72, 0.12, 0.45, side * 0.25);
+      part(0, 1, side * 0.42, 2.05, -1.65, 0.06, 0.55, 0.06, side * -0.25);
+      part(0, 1, side * 0.55, 2.55, -1.65, 0.13, 0.13, 0.13, 0);
+      part(0, 1, side * 0.55, 1.1, 1.72, 0.16, 0.2, 0.09, 0);
+    }
+  } else if (kind == 21) {
+    part(0, 0, 0, 0.65, 0, 0.08, 0.65, 0.08, 0);
+    part(0, 1, -0.3, 0.95, 0, 0.35, 0.15, 0.22, 0.4);
+    part(0, 1, 0.3, 0.95, 0, 0.35, 0.15, 0.22, -0.4);
+    part(0, 1, 0, 1.2, -0.25, 0.22, 0.14, 0.35, 0);
+    part(0, 1, 0, 1.2, 0.25, 0.22, 0.14, 0.35, 0);
+    part(0, 2, 0, 1.2, 0, 0.2, 0.18, 0.2, 0);
   } else if (kind == 19) {
     // Tented top. Groups: 1 canopy wedge, 2 pole, 3 finial, 4 valance wedge.
     // Colors: maroon, gold, black, cream. Wedge sx = eave radius / 10, sy = peak height / 10,

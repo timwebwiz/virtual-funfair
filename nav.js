@@ -1,7 +1,7 @@
 // Grid navigation: static obstacles (rides, booths, stations, hospital) + A* with line-of-sight smoothing.
 import { MEGASAURUS, PREHISTORIC_PARADE, RIDE_BARRIERS } from './public/activities.js';
 import { POND, TREES } from './public/nature-layout.js';
-import { MIDWAY_OBSTACLES } from './public/midway-layout.js';
+import { ARMBAND_BOOTHS, ARMBAND_BOOTH_RADIUS, MIDWAY_OBSTACLES } from './public/midway-layout.js';
 import { STATIONS } from './public/park-layout.js';
 const MIN = -80, N = 160; // 1 m cells covering -80..80
 
@@ -22,7 +22,7 @@ export const OBSTACLES = [
   rect(DEPOT.x, DEPOT.z, 4, 5, 0),
   circle(POND.x, POND.z, POND.r + 0.25),
   ...TREES.map(tree => circle(tree.x, tree.z, 0.5)),
-  ...Array.from({ length: 6 }, (_, i) => { const a = i / 6 * Math.PI * 2; return rect(Math.cos(a) * 18, Math.sin(a) * 18, 2, 1.5, a); }), // booths
+  ...ARMBAND_BOOTHS.map(booth => circle(booth.x, booth.z, ARMBAND_BOOTH_RADIUS)),
   ...STATIONS.flatMap(s => {
     const angle = Math.atan2(s.z, s.x), radialX = Math.cos(angle), radialZ = Math.sin(angle), tangentX = -radialZ, tangentZ = radialX;
     const point = (tangent, radial) => [s.x + tangent * tangentX + radial * radialX, s.z + tangent * tangentZ + radial * radialZ];

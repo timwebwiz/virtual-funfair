@@ -1,7 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { ArmbandState, demoPulseFor, recommendation, wellnessRecommendation } from '../public/armband.js';
 import { RIDES, FACILITIES } from '../public/activities.js';
+
+test('player stats and park controls are contained in the armband', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const start = html.indexOf('<div id="armband"');
+  const end = html.indexOf('<div id="challenge"', start);
+  assert.ok(start !== -1 && end > start);
+  const armband = html.slice(start, end);
+  for (const id of ['vitals', 'voiceControls', 'parkAudioControls', 'webcamsPanel', 'webcamsButton', 'webcamsClose', 'activityPanel']) {
+    assert.equal(html.split(`id="${id}"`).length - 1, 1, `${id} must be unique`);
+    assert.ok(armband.includes(`id="${id}"`), `${id} must be inside the armband`);
+  }
+  for (const action of ['sit', 'wheel', 'carousel', 'observe', 'paradeWave', 'tourStart', 'workshopStart', 'securityCheckpoint']) {
+    assert.ok(armband.includes(`data-activity="${action}"`));
+  }
+});
 
 test('demo purchases deduct credits only when affordable and persist in history', () => {
   const state = new ArmbandState({ balance: 3 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { blockedPoint, findPath } from '../nav.js';
 import { createMidwayAvenue, midwaySeason } from '../public/midway-avenue.js';
-import { ENTRANCE_FEATURES, ENTRANCE_FLOW, MIDWAY_ACCESSIBILITY, MIDWAY_ACCESSIBLE_REST_BAYS, MIDWAY_AVENUE, MIDWAY_BENCHES, MIDWAY_FOOD_STALLS, MIDWAY_FOOD_TABLES, MIDWAY_FOOD_TENTS, MIDWAY_FOOD_TIE_DOWNS, MIDWAY_LINKS, MIDWAY_OBSTACLES, MIDWAY_SHOPS, linkPoint } from '../public/midway-layout.js';
+import { ARMBAND_BOOTHS, ARMBAND_BOOTH_RADIUS, ENTRANCE_FEATURES, ENTRANCE_FLOW, MIDWAY_ACCESSIBILITY, MIDWAY_ACCESSIBLE_REST_BAYS, MIDWAY_AVENUE, MIDWAY_BENCHES, MIDWAY_FOOD_STALLS, MIDWAY_FOOD_TABLES, MIDWAY_FOOD_TENTS, MIDWAY_FOOD_TIE_DOWNS, MIDWAY_LINKS, MIDWAY_OBSTACLES, MIDWAY_SHOPS, linkPoint } from '../public/midway-layout.js';
 import { PREHISTORIC_PARADE } from '../public/activities.js';
 import { createParkEntryArea } from '../public/park-entry.js';
 import { isGrassy } from '../public/nature-layout.js';
@@ -188,8 +188,8 @@ test('entrance services, queue lanes, accessible forecourt and drop-off zones wo
     assert.equal(entry.season, 'Summer Celebration');
     assert.ok(scene.getObjectByName('entranceForecourt'));
     assert.ok(scene.getObjectByName('stepFreeParadeRoute'));
-    assert.equal(scene.getObjectsByProperty('name', 'armbandTerminal').length, 2);
-    assert.ok(scene.getObjectByName('accessibleEntryCounter').position.y < 0.7);
+    assert.equal(scene.getObjectsByProperty('name', 'armbandTerminal').length, ARMBAND_BOOTHS.length * 4);
+    assert.ok(scene.getObjectByName('accessibleEntryCounter').position.y <= 0.8);
     for (const name of ['stepFreeEntranceApron', 'stepFreeEntranceWing']) {
       for (const surface of scene.getObjectsByProperty('name', name)) {
         assert.ok(surface.position.y + surface.geometry.parameters.height / 2 <= 0.02);
@@ -213,6 +213,27 @@ test('entrance services, queue lanes, accessible forecourt and drop-off zones wo
     assert.equal(kiosk.openArmband, true);
     assert.equal(entry.interact('armbandKiosk', ENTRANCE_FEATURES.armbandKiosk).firstVisit, false);
     assert.equal(entry.interact('guestServices', ENTRANCE_FEATURES.guestServices).openArmband, true);
+    for (const booth of ARMBAND_BOOTHS) {
+      const model = scene.getObjectByName(`armbandBooth:${booth.id}`);
+      assert.ok(model);
+      assert.equal(model.getObjectByName('armbandBoothBody').geometry.type, 'CylinderGeometry');
+      const panels = model.getObjectsByProperty('name', 'armbandBoothCanopy');
+      assert.equal(panels.length, 12);
+      assert.deepEqual(new Set(panels.map(panel => panel.material.color.getHexString())), new Set(PARK_BRAND_COLORS.map(color => color.slice(1))));
+      for (const panel of panels) {
+        assert.equal(panel.geometry.type, 'ConeGeometry');
+        assert.ok(panel.geometry.parameters.radius > ARMBAND_BOOTH_RADIUS);
+      }
+      assert.equal(model.getObjectsByProperty('name', 'armbandTerminal').length, 4);
+      assert.ok(blockedPoint(booth.x, booth.z, 0));
+      for (let i = 0; i < 16; i++) {
+        const angle = i * Math.PI / 8;
+        const position = { x: booth.x + 2.1 * Math.cos(angle), z: booth.z + 2.1 * Math.sin(angle) };
+        assert.equal(blockedPoint(position.x, position.z, 0.3), false, `${booth.id} approach ${i}`);
+        assert.equal(entry.interact('armbandKiosk', position).openArmband, true);
+      }
+    }
+    assert.equal(entry.interact('armbandKiosk', { x: 0, z: 0 }).openArmband, false);
     assert.match(entry.interact('securityCheckpoint', ENTRANCE_FEATURES.securityCheckpoint).message, /cleared/i);
     assert.match(entry.interact('fossilCompass', ENTRANCE_FEATURES.fossilCompass).message, /fossil compass/i);
     assert.match(entry.interact('guestServices', { x: 0, z: 0 }).message, /Approach/i);

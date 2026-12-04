@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { World } from '../npc.js';
-import { FACILITIES, MEGASAURUS, RIDE_PERIMETERS } from '../public/activities.js';
+import { FACILITIES, MEGASAURUS, RIDE_CAPACITY, RIDE_PERIMETERS } from '../public/activities.js';
 import { createParkCameras, renderCameraView } from '../public/park-cameras.js';
 import { dronePosition, isPrivateArea, SECURITY_CAMERAS, SECURITY_DRONE_ROUTE, surveillanceCovers } from '../public/security-layout.js';
 
@@ -11,21 +11,32 @@ test('virtual cameras cover every ride and follow their moving seats', () => {
   const wheel = new THREE.Group(), carousel = new THREE.Group();
   scene.add(wheel, carousel);
   wheel.position.set(MEGASAURUS.x, MEGASAURUS.height, MEGASAURUS.z); carousel.position.set(22, 0, -26);
-  const cabins = [new THREE.Group(), new THREE.Group()], horses = [new THREE.Group(), new THREE.Group()];
+  const cabins = Array.from({ length: 16 }, () => new THREE.Group());
+  const horses = Array.from({ length: 8 }, () => new THREE.Group());
   cabins.forEach((seat, i) => { seat.position.x = 3 + i; wheel.add(seat); });
   horses.forEach((seat, i) => { seat.position.x = 3 + i; carousel.add(seat); });
   const cameras = createParkCameras(scene, cabins, horses, 1.5);
   assert.equal(cameras.views.filter(view => view.id === 'carousel-overview').length, 1);
-  for (const id of ['wheel-forward', 'wheel-passenger', 'carousel-forward', 'carousel-passenger', 'carousel-overview', 'drone']) {
-    assert.ok(cameras.views.find(view => view.id === id), id);
+  for (const [ride, seats] of [['wheel', cabins], ['carousel', horses]]) {
+    for (const direction of ['forward', 'passenger']) {
+      const views = cameras.views.filter(view => view.id.startsWith(`${ride}-${direction}-`));
+      assert.equal(views.length, 3);
+      assert.equal(new Set(views.map(view => view.camera.parent)).size, 3);
+      for (const view of views) {
+        assert.ok(seats.indexOf(view.camera.parent) < RIDE_CAPACITY[ride]);
+        assert.ok(view.camera.parent.getObjectByName(`rideCamera:${direction}`));
+        const before = view.camera.getWorldPosition(new THREE.Vector3());
+        const parent = ride === 'wheel' ? wheel : carousel;
+        parent.rotation.y += 0.3;
+        assert.ok(view.camera.getWorldPosition(new THREE.Vector3()).distanceTo(before) > 0.1);
+        parent.rotation.y -= 0.3;
+      }
+    }
   }
-  for (const seat of [...cabins, ...horses]) {
-    assert.ok(seat.getObjectByName('rideCamera:forward'));
-    assert.ok(seat.getObjectByName('rideCamera:passenger'));
-  }
-  const forward = cameras.views.find(view => view.id === 'wheel-forward').camera;
+  assert.ok(cameras.views.find(view => view.id === 'drone'));
+  const forward = cameras.views.find(view => view.id === 'wheel-forward-1').camera;
   assert.ok(forward.getWorldDirection(new THREE.Vector3()).z > 0.9);
-  const passenger = cameras.views.find(view => view.id === 'wheel-passenger').camera;
+  const passenger = cameras.views.find(view => view.id === 'wheel-passenger-1').camera;
   assert.ok(passenger.getWorldDirection(new THREE.Vector3()).z < -0.8);
   assert.ok(forward.position.z > -0.25);
   assert.ok(passenger.position.z < 1.8);
@@ -36,6 +47,36 @@ test('virtual cameras cover every ride and follow their moving seats', () => {
   assert.equal(cameras.drone.position.z, 12);
   cameras.resize(2);
   assert.ok(cameras.views.every(view => view.camera.aspect === 2));
+});
+
+test('camera angles adjust independently and reset relative to moving mounts', () => {
+  const scene = new THREE.Scene(), wheel = new THREE.Group(), carousel = new THREE.Group();
+  scene.add(wheel, carousel);
+  const cabins = Array.from({ length: 12 }, () => new THREE.Group());
+  const seats = Array.from({ length: 8 }, () => new THREE.Group());
+  cabins.forEach(seat => wheel.add(seat));
+  seats.forEach(seat => carousel.add(seat));
+  const cameras = createParkCameras(scene, cabins, seats);
+  const selected = cameras.views.find(view => view.id === 'wheel-forward-1');
+  const other = cameras.views.find(view => view.id === 'wheel-forward-2');
+  const initial = selected.camera.quaternion.clone();
+  cameras.setViewAngle(selected.id, 40, 20);
+  assert.equal(selected.yaw, 40);
+  assert.equal(selected.pitch, 20);
+  assert.ok(selected.camera.quaternion.angleTo(initial) > 0.1);
+  assert.equal(other.yaw, 0);
+  wheel.rotation.y = Math.PI / 3;
+  const before = selected.camera.getWorldDirection(new THREE.Vector3());
+  wheel.rotation.y += 0.4;
+  assert.ok(selected.camera.getWorldDirection(new THREE.Vector3()).distanceTo(before) > 0.1);
+  cameras.setViewAngle(selected.id, 0, 0);
+  assert.ok(selected.camera.quaternion.angleTo(initial) < 1e-7);
+  cameras.setViewAngle('entrance', 200, -100);
+  const entrance = cameras.views.find(view => view.id === 'entrance');
+  assert.equal(entrance.yaw, 90);
+  assert.equal(entrance.pitch, -60);
+  assert.throws(() => cameras.setViewAngle('missing', 0, 0), /Unknown park camera/);
+  assert.throws(() => cameras.setViewAngle('entrance', NaN, 0), /finite/);
 });
 
 test('camera placements and simulated surveillance exclude restroom areas', () => {

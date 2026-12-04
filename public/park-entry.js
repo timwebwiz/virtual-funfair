@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { PARK_BRAND } from './park-brand.js';
+import { PARK_BRAND, PARK_GLOW_BLUE } from './park-brand.js';
 import { midwaySeason } from './midway-avenue.js';
-import { ENTRANCE_FEATURES, ENTRANCE_FLOW } from './midway-layout.js';
+import { ARMBAND_BOOTHS, ARMBAND_BOOTH_RADIUS, ENTRANCE_FEATURES, ENTRANCE_FLOW } from './midway-layout.js';
 import { PARK_RULES } from './park-rules.js';
 
 function addRulesSign(scene) {
@@ -67,42 +67,59 @@ function addSign(parent, label, accent, x, y, z, width = 2.4, height = 0.62) {
   return sign;
 }
 
-function buildServiceBooth(scene, feature, label, accent, lowerCounter = false) {
+function buildArmbandBooth(scene, feature, signTexture) {
   const booth = new THREE.Group();
-  booth.name = `entryFacility:${feature === ENTRANCE_FEATURES.armbandKiosk ? 'armbandKiosk' : 'guestServices'}`;
-  booth.position.set(feature.x, 0.14, feature.z);
+  booth.name = `armbandBooth:${feature.id}`;
+  booth.position.set(feature.x, 0, feature.z);
   const body = new THREE.MeshStandardMaterial({ color: PARK_BRAND.cream, roughness: 0.85 });
-  const trim = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.7 });
   const dark = new THREE.MeshStandardMaterial({ color: PARK_BRAND.black, roughness: 0.8 });
-
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.5, 1.35), body);
-  base.position.y = 0.75;
+  const gold = new THREE.MeshStandardMaterial({ color: PARK_BRAND.gold, roughness: 0.65 });
+  const canvas = [PARK_BRAND.maroon, PARK_BRAND.gold, PARK_BRAND.black].map(color =>
+    new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.7, 48), body);
+  base.name = 'armbandBoothBody';
+  base.position.y = 0.35;
   base.castShadow = true;
   base.receiveShadow = true;
   booth.add(base);
-  const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 1.6), trim);
-  canopy.position.y = 1.62;
-  canopy.castShadow = true;
-  booth.add(canopy);
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.12, 0.45), dark);
+  const counter = new THREE.Mesh(new THREE.CylinderGeometry(ARMBAND_BOOTH_RADIUS, ARMBAND_BOOTH_RADIUS, 0.1, 48), dark);
   counter.name = 'accessibleEntryCounter';
-  counter.position.set(0, lowerCounter ? 0.62 : 1, 0.77);
+  counter.position.y = 0.75;
   booth.add(counter);
-  const terminals = feature === ENTRANCE_FEATURES.armbandKiosk ? [-1, 1] : [0];
-  for (const side of terminals) {
-    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.6, 0.06), dark);
-    const screenY = lowerCounter ? 1 : 1.25;
-    screen.position.set(side * (terminals.length > 1 ? 0.42 : 0), screenY, 0.71);
-    if (feature === ENTRANCE_FEATURES.armbandKiosk) screen.name = 'armbandTerminal';
-    booth.add(screen);
-    const screenGlow = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.46, 0.44),
-      new THREE.MeshBasicMaterial({ color: accent })
-    );
-    screenGlow.position.set(screen.position.x, screenY, 0.75);
-    booth.add(screenGlow);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.1, 12), gold);
+  pole.position.y = 1.75;
+  booth.add(pole);
+  for (let i = 0; i < 12; i++) {
+    const canopy = new THREE.Mesh(new THREE.ConeGeometry(2.25, 1.5, 6, 1, true, i * Math.PI / 6, Math.PI / 6), canvas[i % canvas.length]);
+    canopy.name = 'armbandBoothCanopy';
+    canopy.position.y = 3.45;
+    canopy.castShadow = true;
+    booth.add(canopy);
   }
-  addSign(booth, label, accent, 0, 2.13, 0.82, 2.25, 0.58);
+  const trim = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.05, 6, 72),
+    new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.1 }));
+  trim.name = 'attractionGlowTrim';
+  trim.rotation.x = Math.PI / 2;
+  trim.position.y = 2.7;
+  booth.add(trim);
+  for (let i = 0; i < 4; i++) {
+    const angle = i * Math.PI / 2;
+    const station = new THREE.Group();
+    station.rotation.y = angle;
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.35, 0.08), dark);
+    screen.name = 'armbandTerminal';
+    screen.position.set(0, 0.99, 0.78);
+    station.add(screen);
+    const display = new THREE.Mesh(new THREE.PlaneGeometry(0.39, 0.26), new THREE.MeshBasicMaterial({ color: PARK_BRAND.gold }));
+    display.position.set(0, 0.99, 0.825);
+    station.add(display);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.35),
+      new THREE.MeshBasicMaterial({ color: signTexture ? '#ffffff' : PARK_BRAND.gold, map: signTexture, side: THREE.DoubleSide }));
+    sign.name = 'armbandBoothSign';
+    sign.position.set(0, 2.3, 0.95);
+    station.add(sign);
+    booth.add(station);
+  }
   scene.add(booth);
   return booth;
 }
@@ -239,8 +256,9 @@ export function createParkEntryArea(scene, date = new Date()) {
   }
   scene.add(forecourt);
 
-  buildServiceBooth(scene, ENTRANCE_FEATURES.armbandKiosk, 'FIRST VISIT · ARMBAND', accent, true);
-  buildServiceBooth(scene, ENTRANCE_FEATURES.guestServices, 'GUEST SERVICES', alternate, true);
+  const boothSign = makeSignTexture('ARMBAND SERVICES', PARK_BRAND.gold);
+  const guestSign = makeSignTexture('ARMBANDS & GUEST SERVICES', PARK_BRAND.gold);
+  ARMBAND_BOOTHS.forEach(feature => buildArmbandBooth(scene, feature, feature.id === 'entrance-east' ? guestSign : boothSign));
   addRulesSign(scene);
   for (const side of [-1, 1]) {
     addQueueGuide(scene, side, side < 0 ? accent : alternate);
@@ -297,7 +315,12 @@ export function createParkEntryArea(scene, date = new Date()) {
   return {
     season: season.name,
     interact(action, position) {
-      const feature = ENTRANCE_FEATURES[action];
+      const feature = action === 'armbandKiosk'
+        ? ARMBAND_BOOTHS.find(booth => Math.hypot(position.x - booth.x, position.z - booth.z) <= booth.range)
+        : ENTRANCE_FEATURES[action];
+      if (action === 'armbandKiosk' && !feature) {
+        return { message: 'Approach an armband booth to use it.', openArmband: false };
+      }
       if (!feature) return null;
       if (Math.hypot(position.x - feature.x, position.z - feature.z) > feature.range) {
         return { message: `Approach the ${feature.label} to use it.`, openArmband: false };

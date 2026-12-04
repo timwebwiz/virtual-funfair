@@ -20,7 +20,7 @@ import { createMidwayAvenue } from './midway-avenue.js';
 import { createParkEntryArea } from './park-entry.js';
 import { createParkEntrance } from './park-branding.js';
 import { localClockMinutes } from './park-hours.js';
-import { PARK_BRAND, PARK_BRAND_COLORS, PARK_GLOW_BLUE } from './park-brand.js';
+import { PARK_BRAND, PARK_GLOW_BLUE } from './park-brand.js';
 import { createParkAudio } from './park-audio.js';
 import { canJoinParade, createParkMascot, PARADE_JOIN_RANGE } from './park-mascot.js';
 import { createParkCameras, renderCameraView } from './park-cameras.js';
@@ -72,7 +72,6 @@ $('go').onclick = async () => {
 // ---------- World ----------
 function start(name, models) {
   const parkAudio = createParkAudio(rideAudio);
-  $('parkAudioControls').style.display = 'block';
   $('parkMusicToggle').onclick = async () => {
     try {
       const enabled = await parkAudio.setMusicEnabled(!parkAudio.enabled);
@@ -227,24 +226,6 @@ function start(name, models) {
   let paradeTargetAngle = null, paradeElapsed = 0;
   const parkCameras = createParkCameras(scene, cabins, paradeSeats, innerWidth / innerHeight);
   addEventListener('resize', () => parkCameras.resize(innerWidth / innerHeight));
-
-  // Booths with bunting
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2, r = 18;
-    const b = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 3), new THREE.MeshStandardMaterial({ color: PARK_BRAND_COLORS[i % PARK_BRAND_COLORS.length] }));
-    b.position.set(Math.cos(a) * r, 1.5, Math.sin(a) * r); b.lookAt(0, 1.5, 0); b.castShadow = true; scene.add(b);
-    const attractionGlow = new THREE.Group();
-    attractionGlow.name = 'attractionGlowTrim';
-    attractionGlow.position.copy(b.position);
-    attractionGlow.rotation.copy(b.rotation);
-    const glowMaterial = new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.2 });
-    for (const [width, depth, z] of [[4.08, 0.06, -1.5], [4.08, 0.06, 1.5], [0.06, 2.94, -2], [0.06, 2.94, 2]]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(width, 0.07, depth), glowMaterial);
-      strip.position.set(0, 1.48, z);
-      attractionGlow.add(strip);
-    }
-    scene.add(attractionGlow);
-  }
 
   // ---------- Players ----------
   const others = new Map();
@@ -600,7 +581,7 @@ function start(name, models) {
   const carryingId = () => { for (const m of crates.values()) if (m.userData.by === myId) return m; return null; };
   const toggleCarry = () => { if (meDown || activity || riding || ws.readyState !== 1) return; ws.send(JSON.stringify({ t: carryingId() ? 'drop' : 'grab' })); };
   if (dev.kind === 'touch') $('hud').textContent = 'Joystick: move · drag: look · 📦 button: lift/drop crates · 😀: emotes';
-  $('hud').insertAdjacentHTML('afterend', '<div id="vitals" style="position:fixed;bottom:8px;left:50%;transform:translateX(-50%);background:#000a;color:#fff;padding:4px 12px;border-radius:12px;font:13px sans-serif;z-index:3;width:max-content;max-width:90vw;text-align:center"></div><div id="emotes" style="position:fixed;bottom:72px;right:12px;display:none;flex-wrap:wrap;gap:6px;max-width:260px;justify-content:flex-end;z-index:4"></div><button id="emoBtn" aria-label="Emotes" style="position:fixed;bottom:16px;right:12px;width:52px;height:52px;border-radius:50%;font-size:24px;padding:0;z-index:4">😀</button>');
+  $('hud').insertAdjacentHTML('afterend', '<div id="emotes" style="position:fixed;bottom:72px;right:12px;display:none;flex-wrap:wrap;gap:6px;max-width:260px;justify-content:flex-end;z-index:4"></div><button id="emoBtn" aria-label="Emotes" style="position:fixed;bottom:16px;right:12px;width:52px;height:52px;border-radius:50%;font-size:24px;padding:0;z-index:4">😀</button>');
   const bar = $('emotes');
   Object.entries(EMOTES).forEach(([k, ic], i) => { const b = document.createElement('button'), label = k.replace(/[A-Z]/g, c => ' ' + c.toLowerCase()); b.textContent = ic; b.title = `${label}${i < 10 ? ' (' + ((i + 1) % 10) + ')' : k === 'shakeHead' ? ' (Q)' : k === 'fist' ? ' (K)' : ''}`; b.setAttribute('aria-label', label); b.style.cssText = 'width:44px;height:44px;font-size:22px;padding:0;border-radius:50%'; b.onclick = () => doEmote(k); bar.appendChild(b); });
   $('emoBtn').onclick = () => { bar.style.display = bar.style.display === 'flex' ? 'none' : 'flex'; };
@@ -664,7 +645,7 @@ function start(name, models) {
   ws.onmessage = e => {
     if (e.data instanceof ArrayBuffer) { voice.receive(e.data); return; }
     const m = JSON.parse(e.data);
-    if (m.t === 'welcome') { myId = m.id; $('hud').textContent = 'Welcome! Park rules and reporting are available in your armband.'; syncParkAccount(); $('voiceControls').style.display = 'block'; const self = m.players.find(p => p.id === myId); if (self) me.position.set(self.x, heightAt(self.x, self.z), self.z); m.players.forEach(p => p.id !== myId && makePlayer(p)); obstacles = m.obstacles || []; collide(me.position); m.npcs.forEach(addNpc); (m.stations || []).forEach(buildStation); (m.crates || []).forEach(addCrate); if (m.pad) buildPad(m.pad); }
+    if (m.t === 'welcome') { myId = m.id; $('hud').textContent = 'Welcome! Park rules and reporting are available in your armband.'; syncParkAccount(); $('voiceListen').disabled = false; const self = m.players.find(p => p.id === myId); if (self) me.position.set(self.x, heightAt(self.x, self.z), self.z); m.players.forEach(p => p.id !== myId && makePlayer(p)); obstacles = m.obstacles || []; collide(me.position); m.npcs.forEach(addNpc); (m.stations || []).forEach(buildStation); (m.crates || []).forEach(addCrate); if (m.pad) buildPad(m.pad); }
     else if (m.t === 'roster') m.npcs.forEach(addNpc);
     else if (m.t === 'npcs') {
       parkSnapshot = true;
@@ -777,7 +758,6 @@ function start(name, models) {
   };
   const paradeEmotes = { paradeWave: 'wave', paradeCheer: 'cheer', paradeDance: 'dance' };
   const startActivity = action => {
-    $('activityPanel').style.display = 'none';
     if (Object.hasOwn(paradeEmotes, action)) {
       if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
         $('hud').textContent = 'Stand on the ground and put down any crate before joining the parade.';
@@ -793,7 +773,7 @@ function start(name, models) {
     }
     if (['armbandKiosk', 'guestServices', 'securityCheckpoint', 'fossilCompass'].includes(action)) {
       if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
-        $('hud').textContent = 'Stand on the ground and put down any crate before using entrance services.'; return;
+        $('hud').textContent = 'Stand on the ground and put down any crate before using park services.'; return;
       }
       const result = parkEntry.interact(action, me.position);
       if (!result) return;
@@ -851,10 +831,9 @@ function start(name, models) {
     }
     $('hud').textContent = action === 'restroom' ? 'Restroom in use.' : action === 'climb' ? 'Climb: W/up to ascend, S/down to descend; use Stand to leave.' : action === 'crawl' ? 'Crawl: move to crawl; use Stand to stop.' : `${action[0].toUpperCase() + action.slice(1)}: move to stop.`;
   };
-  $('activities').style.display = 'block';
-  $('activities').onclick = () => { $('activityPanel').style.display = 'block'; };
-  $('closeActivities').onclick = () => { $('activityPanel').style.display = 'none'; };
-  $('activityPanel').querySelectorAll('[data-activity]').forEach(button => { button.onclick = () => startActivity(button.dataset.activity); });
+  $('activityPanel').querySelectorAll('[data-activity]').forEach(button => {
+    button.onclick = () => { $('armbandClose').click(); startActivity(button.dataset.activity); };
+  });
   $('cancelChallenge').onclick = cancelActivity;
   $('shoot').onclick = () => {
     if (!challenge) return;
@@ -866,7 +845,7 @@ function start(name, models) {
     challenge = null; $('challenge').style.display = 'none'; activityUntil = performance.now() + 1500;
   };
   addEventListener('keydown', e => {
-    if (!$('webcamsPanel').hidden || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || armband.isOpen() || $('custom').style.display === 'flex' || $('activityPanel').style.display === 'block' || $('challenge').style.display === 'block') return;
+    if (webcamsOpen || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || armband.isOpen() || $('custom').style.display === 'flex' || $('challenge').style.display === 'block') return;
     const k = e.key.toLowerCase(); keys[k] = true;
     if (k === 'm') openCustom();
     lastInput = performance.now();
@@ -951,27 +930,45 @@ function start(name, models) {
   }
   const cameraStatus = () => {
     const view = parkCameras.views.find(item => item.id === webcamsSelect.value);
-    $('webcamsStatus').textContent = view ? `Viewing ${view.label}.` : 'Camera unavailable.';
+    $('webcamsStatus').textContent = !webcamsOpen ? 'Not viewing a camera.' : view ? `Viewing ${view.label}.` : 'Camera unavailable.';
   };
-  $('webcamsButton').style.display = 'block';
+  const syncCameraAngles = () => {
+    const view = parkCameras.views.find(item => item.id === webcamsSelect.value);
+    $('webcamsPan').value = view.yaw;
+    $('webcamsTilt').value = view.pitch;
+    $('webcamsPanValue').textContent = `${view.yaw}°`;
+    $('webcamsTiltValue').textContent = `${view.pitch}°`;
+  };
+  const adjustCamera = () => {
+    parkCameras.setViewAngle(webcamsSelect.value, Number($('webcamsPan').value), Number($('webcamsTilt').value));
+    syncCameraAngles();
+  };
+  $('webcamsPan').oninput = adjustCamera;
+  $('webcamsTilt').oninput = adjustCamera;
+  $('webcamsReset').onclick = () => {
+    parkCameras.setViewAngle(webcamsSelect.value, 0, 0);
+    syncCameraAngles();
+  };
+  syncCameraAngles();
   $('webcamsButton').onclick = () => {
     webcamsOpen = true;
-    $('webcamsPanel').hidden = false;
-    $('webcamsButton').setAttribute('aria-expanded', 'true');
+    $('webcamsClose').hidden = false;
+    $('webcamsPreview').hidden = false;
     Object.keys(keys).forEach(key => keys[key] = false);
     joy.x = joy.y = 0;
     cameraStatus();
-    webcamsSelect.focus();
+    $('armbandClose').click();
   };
   $('webcamsClose').onclick = () => {
     webcamsOpen = false;
     Object.keys(keys).forEach(key => keys[key] = false);
     joy.x = joy.y = 0;
-    $('webcamsPanel').hidden = true;
-    $('webcamsButton').setAttribute('aria-expanded', 'false');
+    $('webcamsClose').hidden = true;
+    $('webcamsPreview').hidden = true;
+    cameraStatus();
     $('webcamsButton').focus();
   };
-  webcamsSelect.onchange = cameraStatus;
+  webcamsSelect.onchange = () => { cameraStatus(); syncCameraAngles(); };
   if ('ontouchstart' in window) {
     const j = $('joy'), n = $('nub'); j.style.display = 'block';
     const upd = t => { const r = j.getBoundingClientRect(); let x = (t.clientX - r.left - 60) / 60, y = (t.clientY - r.top - 60) / 60; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } joy.x = x; joy.y = y; n.style.left = 35 + x * 35 + 'px'; n.style.top = 35 + y * 35 + 'px'; };
@@ -996,7 +993,7 @@ function start(name, models) {
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
     const pad = pollGamepad();
-    const padEnabled = pad && !armband.isOpen() && !webcamsOpen && $('custom').style.display !== 'flex' && $('activityPanel').style.display !== 'block' && $('challenge').style.display !== 'block' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+    const padEnabled = pad && !armband.isOpen() && !webcamsOpen && $('custom').style.display !== 'flex' && $('challenge').style.display !== 'block' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
     if (padEnabled) {
       camYaw -= pad.cam * dt * 2.5;
       if (pad.jump) jump(); if (pad.grab) toggleCarry(); if (pad.wave) doEmote('wave'); if (pad.emotes) doEmote('cheer');
@@ -1221,7 +1218,14 @@ function start(name, models) {
     const selectedView = webcamsOpen ? parkCameras.views.find(view => view.id === webcamsSelect.value) : null;
     const renderCamera = selectedView?.camera || camera;
     skyDome.update({ clockMin, weather, dt, t, reduceMotion: dev.reduceMotion, lite, camera: renderCamera, light: sun, date: date.getTime() });
-    if (selectedView) renderCameraView(renderer, scene, renderCamera, [me, ...others.values(), ...Array.from(npcs.values(), npc => npc.g)]);
-    else renderer.render(scene, camera);
+    if (selectedView) {
+      renderCameraView(renderer, scene, renderCamera, [me, ...others.values(), ...Array.from(npcs.values(), npc => npc.g)]);
+      if (armband.isOpen()) {
+        const preview = $('webcamsPreview');
+        const height = Math.max(1, Math.round(preview.width / renderCamera.aspect));
+        if (preview.height !== height) preview.height = height;
+        preview.getContext('2d').drawImage(renderer.domElement, 0, 0, preview.width, preview.height);
+      }
+    } else renderer.render(scene, camera);
   });
 }

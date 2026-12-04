@@ -31,9 +31,9 @@ export function createParkAudio(context) {
     WELCOME_NOTES.forEach((note, index) => playNote(note, start + index * 0.13, 0.38, 0.025));
   };
 
-  const playRideCue = emergency => {
+  const playRideCue = (emergency, ride = 'carousel') => {
     if (!effectsEnabled || !context || context.state !== 'running') return;
-    const notes = emergency ? [587, 392, 587] : [494, 659, 784];
+    const notes = emergency ? [587, 392, 587] : ride === 'wheel' ? [392, 494, 587] : [523, 659, 784];
     const start = context.currentTime + 0.04;
     notes.forEach((note, index) => playNote(note, start + index * 0.16, 0.2, 0.025));
   };

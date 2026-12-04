@@ -4,7 +4,7 @@ import { Needs, FACILITIES, RIDES, LADDER, nearLadder, nearbyFacility, inRidePer
 import { Vitals } from '../public/playerstate.js';
 import { buildAvatar, animateAvatar } from '../public/avatar.js';
 import { World } from '../npc.js';
-import { isBlocked } from '../nav.js';
+import { blockedPoint, findPath, front, isBlocked, STATIONS } from '../nav.js';
 import { Crates } from '../stockroom.js';
 
 test('needs decay, affect stamina, and are restored by care and rest', () => {
@@ -68,6 +68,29 @@ test('ride barricades block service areas while keeping boarding gates open', ()
   assert.equal(inRidePerimeter({ x: -16, z: -26 }), true);
   assert.equal(nearRideEntrance(RIDES.wheel), true);
   assert.equal(nearRideEntrance({ x: -16, z: -26 }), false);
+});
+
+test('every ride has a name, theme, theme color and five-ticket price', () => {
+  assert.ok(Object.keys(RIDES).length > 0);
+  for (const ride of Object.values(RIDES)) {
+    assert.ok(ride.label);
+    assert.ok(ride.theme);
+    assert.match(ride.themeColor, /^#[0-9a-f]{6}$/i);
+    assert.equal(ride.ticketCost, 5);
+  }
+});
+
+test('first-aid stations are accessible through their wide front doorways', () => {
+  for (const station of STATIONS) {
+    const [outsideX, outsideZ] = front(station);
+    const length = Math.hypot(station.x, station.z), inwardX = -station.x / length, inwardZ = -station.z / length;
+    const insideX = station.x + inwardX * 1.2, insideZ = station.z + inwardZ * 1.2;
+    const route = findPath(outsideX, outsideZ, insideX, insideZ, 0.3);
+    assert.equal(route.snapped, false, `${station.name} doorway should be traversable`);
+    const jambX = station.x + inwardX * 1.92 + station.z / length * 1.6;
+    const jambZ = station.z + inwardZ * 1.92 - station.x / length * 1.6;
+    assert.equal(blockedPoint(jambX, jambZ, 0), true);
+  }
 });
 
 test('beckoning invites a nearby available visitor without redirecting busy NPCs', () => {

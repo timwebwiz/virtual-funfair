@@ -8,8 +8,8 @@ export const FACILITIES = [
   { id: 'sport', label: 'Ball game', x: 7, z: 10, color: '#4b9b66' }
 ];
 export const RIDES = {
-  wheel: { label: 'Ferris wheel', x: -16, z: -22 },
-  carousel: { label: 'Carousel', x: 22, z: -16 }
+  wheel: { label: 'Ferris wheel', theme: 'Sky-high scenic flight', themeColor: '#e63946', ticketCost: 5, x: -16, z: -22 },
+  carousel: { label: 'Carousel', theme: 'Classic carousel horses', themeColor: '#e9b949', ticketCost: 5, x: 22, z: -16 }
 };
 export const RIDE_PERIMETERS = [
   { ride: 'wheel', x: -16, z: -30, halfWidth: 12, halfDepth: 8, gateHalfWidth: 2 },

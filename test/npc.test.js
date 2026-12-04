@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../npc.js';
+import { STATIONS } from '../nav.js';
 
 test('human NPCs have detailed avatar descriptors for the shared avatar builder', () => {
   const world = new World(new Map(), () => {});
@@ -27,6 +28,17 @@ test('NPC snapshots expose the same mood, activity, and gesture inputs used by a
   visitor.state = 'treat';
   const treating = world.snapshot().n.find(npc => npc.id === visitor.id);
   assert.equal(treating.ac, 'kneel');
+});
+
+test('each first-aid station has a stocked kit and an assigned medic', () => {
+  const world = new World(new Map(), () => {});
+  assert.equal(world.stations.length, STATIONS.length);
+  for (const [index, station] of STATIONS.entries()) {
+    const medic = world.npcs.find(npc => npc.role === 'medic' && npc.duty === 'station' && npc.station === index);
+    assert.ok(medic, `${station.name} should have a stationed medic`);
+    assert.ok(medic.kit > 0);
+    assert.ok(world.stations[index].supplies > 0);
+  }
 });
 
 test('ride dispatch waits for two different operators to check all occupied restraints', () => {

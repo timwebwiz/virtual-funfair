@@ -56,7 +56,6 @@ export function initCustomizer({ root, get, set, getModelDetails = () => null })
   for (const [k, l] of TRAITS) inputs[k] = row(l, Object.assign(document.createElement('input'), { type: 'range', min: TRAIT_RANGE[0], max: TRAIT_RANGE[1], step: 1 }));
   for (const [k, l, opts] of PERSONAL) { const s2 = document.createElement('select'); opts.forEach(o => s2.add(new Option(LANGS[o] || cap(o), o))); inputs[k] = row(l, s2); }
   inputs.backpack = row('Backpack', Object.assign(document.createElement('input'), { type: 'checkbox' }));
-  inputs.usePhoto = row('Use photo face', Object.assign(document.createElement('input'), { type: 'checkbox' }));
 
   const read = () => {
     const a = { ...get() };
@@ -68,7 +67,6 @@ export function initCustomizer({ root, get, set, getModelDetails = () => null })
     for (const [k] of COLORS) a[k] = inputs[k].value;
     for (const [k] of SELECTS) a[k] = inputs[k].value;
     a.backpack = inputs.backpack.checked;
-    a.usePhoto = inputs.usePhoto.checked;
     for (const [k] of TRAITS) a[k] = +inputs[k].value;
     for (const [k] of PERSONAL) a[k] = inputs[k].value;
     return a;
@@ -82,8 +80,6 @@ export function initCustomizer({ root, get, set, getModelDetails = () => null })
     for (const [k] of COLORS) inputs[k].value = a[k];
     for (const [k] of SELECTS) inputs[k].value = a[k];
     inputs.backpack.checked = !!a.backpack;
-    inputs.usePhoto.checked = a.usePhoto !== false;
-    inputs.usePhoto.disabled = !a.face;
     for (const [k] of TRAITS) inputs[k].value = a[k];
     for (const [k] of PERSONAL) inputs[k].value = a[k];
   };

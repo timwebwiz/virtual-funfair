@@ -1,5 +1,14 @@
 import * as THREE from 'three';
-import { MIDWAY_ACCESSIBILITY, MIDWAY_ACCESSIBLE_REST_BAYS, MIDWAY_AVENUE, MIDWAY_BENCHES, MIDWAY_LINKS, MIDWAY_SHOPS, MIDWAY_STAGE } from './midway-layout.js';
+import {
+  MIDWAY_ACCESSIBILITY,
+  MIDWAY_ACCESSIBLE_REST_BAYS,
+  MIDWAY_AVENUE,
+  MIDWAY_BENCHES,
+  MIDWAY_FOOD_TENTS,
+  MIDWAY_LINKS,
+  MIDWAY_SHOPS,
+  MIDWAY_STAGE
+} from './midway-layout.js';
 import { PARK_BRAND } from './park-brand.js';
 import { getParkLogoTexture } from './park-branding.js';
 
@@ -136,6 +145,137 @@ function buildShop(scene, shop) {
   return lights;
 }
 
+function buildScriptedFoodTent(scene, tent, parts) {
+  const group = new THREE.Group();
+  group.name = `midwayFoodTent:${tent.name}`;
+  group.userData.openEntry = true;
+  group.userData.accessibleEntryWidth = 3;
+  group.userData.staffPresent = true;
+  group.userData.tieDownCount = 4;
+  group.position.set(tent.x, 0, tent.z);
+  if (tent.x > 0) group.rotation.y = Math.PI;
+  scene.add(group);
+
+  const materials = [
+    new THREE.MeshStandardMaterial({ color: PARK_BRAND.maroon, roughness: 0.78 }),
+    new THREE.MeshStandardMaterial({ color: PARK_BRAND.gold, roughness: 0.72 }),
+    new THREE.MeshStandardMaterial({ color: PARK_BRAND.black, roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ color: '#9a673e', roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ color: '#5d402c', roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: PARK_BRAND.maroon, roughness: 0.8 }),
+    new THREE.MeshStandardMaterial({ color: PARK_BRAND.gold, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: '#d9a77d', roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: PARK_BRAND.gold, roughness: 0.75 })
+  ];
+  const lightMaterial = new THREE.MeshStandardMaterial({
+    color: PARK_BRAND.gold,
+    emissive: PARK_BRAND.gold,
+    emissiveIntensity: 1.1,
+    roughness: 0.2
+  });
+  const categories = [];
+  const categoryNames = ['canopy', 'stall', 'attendant', 'table', 'tieDown', 'decorations'];
+  let category = null, tableIndex = 0, tieDownIndex = 0;
+  let ropeEnds = [];
+  const setCategory = id => {
+    if (id === 3) tableIndex++;
+    if (id === 4) tieDownIndex++;
+    const name = categoryNames[id];
+    category = categories[id];
+    if (!category || id === 3 || id === 4) {
+      category = new THREE.Group();
+      category.name = id === 3
+        ? `midwayFoodPicnicTable:${tent.name}:${tableIndex}`
+        : id === 4
+          ? `midwayFoodTieDownBarricade:${tent.name}:${tieDownIndex}`
+          : `midwayFoodTent${name[0].toUpperCase()}${name.slice(1)}:${tent.name}`;
+      if (id === 1) category.userData.counterLength = 3.55;
+      if (id === 2) {
+        category.userData.role = 'food-vendor-attendant';
+        category.userData.monitorsDiningArea = true;
+      }
+      if (id === 3) category.userData.accessibleCirculation = true;
+      if (id === 4) category.userData.safetyBarrier = true;
+      group.add(category);
+      if (id !== 3 && id !== 4) categories[id] = category;
+    }
+    return category;
+  };
+  const makePanel = (radius, eaveHeight, peakHeight, angle) => {
+    const geometry = new THREE.BufferGeometry();
+    const half = Math.PI / 8;
+    const point = offset => [
+      radius * Math.cos(angle + offset),
+      eaveHeight,
+      radius * Math.sin(angle + offset)
+    ];
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, peakHeight, 0,
+      ...point(half),
+      ...point(-half)
+    ], 3));
+    geometry.computeVertexNormals();
+    return geometry;
+  };
+
+  for (const [partType, color, x, y, z, sx, sy, sz, rotation] of parts) {
+    if (partType === 5) {
+      category = setCategory(color);
+      ropeEnds = [];
+      continue;
+    }
+    if (!category) throw new Error('AngelScript food tent part is missing its category marker');
+    if (partType === 4) {
+      ropeEnds.push(new THREE.Vector3(x, y, z));
+      if (ropeEnds.length === 2) {
+        const start = ropeEnds[0], end = ropeEnds[1];
+        const direction = end.clone().sub(start);
+        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, direction.length(), 6), materials[color]);
+        rope.name = 'midwayFoodTentTieDown';
+        rope.position.copy(start).add(end).multiplyScalar(0.5);
+        rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+        category.add(rope);
+        ropeEnds = [];
+      }
+      continue;
+    }
+
+    let geometry;
+    if (partType === 0) geometry = new THREE.BoxGeometry(sx, sy, sz);
+    else if (partType === 1) geometry = makePanel(sx, sy, sz, rotation);
+    else if (partType === 2) geometry = new THREE.CylinderGeometry(sx, sz, sy, 8);
+    else if (partType === 3) geometry = new THREE.SphereGeometry(1, 10, 8);
+    else throw new Error(`Unknown AngelScript food tent part type: ${partType}`);
+
+    const material = category.name === 'midwayFoodTentDecorations:' + tent.name && partType === 3
+      ? lightMaterial
+      : materials[color];
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    if (partType === 0) mesh.rotation.y = rotation;
+    if (partType === 3) mesh.scale.set(sx, sy, sz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    if (partType === 1) mesh.name = 'midwayFoodTentCanopyPanel';
+    if (partType === 3 && material === lightMaterial) mesh.name = 'midwayFoodTentStringLight';
+    category.add(mesh);
+  }
+  if (ropeEnds.length) throw new Error('AngelScript food tent has an incomplete tie-down');
+
+  const stall = categories[1];
+  if (stall) {
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 0.62),
+      new THREE.MeshBasicMaterial({ map: signTexture(tent.name, PARK_BRAND.black), side: THREE.DoubleSide })
+    );
+    sign.name = 'midwayFoodVendorSign';
+    sign.position.set(2.87, 2.05, 2.3);
+    sign.rotation.y = Math.PI / 2;
+    stall.add(sign);
+  }
+  return [lightMaterial];
+}
+
 function buildBench(scene, position) {
   const group = new THREE.Group();
   group.position.set(position.x, 0, position.z);
@@ -223,7 +363,7 @@ function buildPerformer(scene, x, z, color) {
   return { group, arms, baseY: group.position.y };
 }
 
-export function createMidwayAvenue(scene, date = new Date()) {
+export function createMidwayAvenue(scene, date = new Date(), foodTentParts = null) {
   const season = midwaySeason(date);
   const palette = season.colors;
   const pavement = new THREE.MeshStandardMaterial({ color: '#30252a', roughness: 0.95 });
@@ -267,7 +407,12 @@ export function createMidwayAvenue(scene, date = new Date()) {
     path.userData.stepFree = true;
   }
 
-  const shopLights = MIDWAY_SHOPS.flatMap(shop => buildShop(scene, shop));
+  const shopLights = MIDWAY_SHOPS
+    .filter(shop => shop.kind !== 'food')
+    .flatMap(shop => buildShop(scene, shop));
+  const foodTentLights = foodTentParts?.length
+    ? MIDWAY_FOOD_TENTS.flatMap(tent => buildScriptedFoodTent(scene, tent, foodTentParts))
+    : [];
   MIDWAY_BENCHES.forEach(bench => buildBench(scene, bench));
   MIDWAY_ACCESSIBLE_REST_BAYS.forEach(bay => buildAccessibleRestBay(scene, bay));
 
@@ -329,7 +474,7 @@ export function createMidwayAvenue(scene, date = new Date()) {
   );
   sculpture.add(core);
   scene.add(sculpture);
-  const allLights = [...lampLights, ...shopLights, ...bulbs];
+  const allLights = [...lampLights, ...shopLights, ...foodTentLights, ...bulbs];
 
   return {
     season: season.name,

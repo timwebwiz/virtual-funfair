@@ -7,7 +7,7 @@ import { createEyeReflections } from '../public/eye-reflections.js';
 import { createSpeech, speechAt } from '../public/speech.js';
 import { voiceShape } from '../public/voice.js';
 
-test('eye colour is rendered on avatars without a photo and animation still works', () => {
+test('eye colour is rendered on customizable avatars and animation still works', () => {
   const avatar = buildAvatar({ ...defaultAvatar(), eyes: '#123456' });
   let iris;
   avatar.traverse(part => {
@@ -28,21 +28,22 @@ test('anatomy previews are separate schematic models scaled to the avatar', () =
   assert.throws(() => buildAnatomy('invalid', defaultAvatar()), /Unknown anatomy view/);
 });
 
-test('facial details and proportions apply without deleting a disabled photo', () => {
-  const model = buildAvatar({ ...defaultAvatar(), face: 'data:image/png;base64,unused', usePhoto: false,
+test('custom facial details and proportions apply without picture data', () => {
+  const model = buildAvatar({ ...defaultAvatar(), face: 'data:image/png;base64,unused', usePhoto: true,
     nose: 'wide', faceFeature: 'freckles', headSize: 1.15, shoulders: 0.85, hips: 1.15 });
   assert.ok(model.getObjectByName('nose'));
   assert.ok(model.getObjectByName('freckle'));
   assert.equal(model.getObjectByName('headPivot').children[0].scale.x, 1.15);
   assert.equal(model.getObjectByName('torso').scale.x, 0.85);
   assert.equal(model.getObjectByName('legR').position.x, 0.12 * 1.15);
-  assert.equal(model.userData.hasFace, false);
+  assert.equal(model.getObjectByName('head').children.some(part => part.isMesh && part.material.map), false);
+  assert.equal('face' in defaultAvatar(), false);
+  assert.equal('usePhoto' in defaultAvatar(), false);
 });
 
-test('facial hair styles and lengths combine, follow the head and use its hair color', t => {
-  t.mock.method(THREE.TextureLoader.prototype, 'load', () => new THREE.Texture());
+test('facial hair styles and lengths combine, follow the head and use its hair color', () => {
   for (const hair of ['#e1c276', '#233445']) {
-    const model = buildAvatar({ hair, hairStyle: 'bald', face: 'data:image/jpeg;base64,photo', faceFeature: 'freckles',
+    const model = buildAvatar({ hair, hairStyle: 'bald', faceFeature: 'freckles',
       beardStyle: 'full', beardLength: 'long', mustacheStyle: 'handlebar', mustacheLength: 'long', sideburnStyle: 'tapered', sideburnLength: 'long' });
     const beard = model.getObjectByName('facialBeard'), mustache = model.getObjectByName('mustache');
     const sideburns = model.getObjectsByProperty('name', 'sideburn');
@@ -88,9 +89,8 @@ test('chin shape and size deform the 3-D head independently of the skull', () =>
   assert.notDeepEqual(pointed, square);
 });
 
-test('eye and nose sizes affect 3-D features, including photo faces and sleep lids', t => {
-  t.mock.method(THREE.TextureLoader.prototype, 'load', () => new THREE.Texture());
-  const model = buildAvatar({ face: 'data:image/jpeg;base64,photo', eyeSize: 1.3, nose: 'straight', noseSize: 1.3 });
+test('eye and nose sizes affect customizable 3-D features and sleep lids', () => {
+  const model = buildAvatar({ eyeSize: 1.3, nose: 'straight', noseSize: 1.3 });
   const nose = model.getObjectByName('nose'), eye = model.getObjectByName('eye'), gaze = model.getObjectByName('eyeGaze');
   assert.ok(nose && nose.scale.y > nose.scale.x);
   assert.equal(eye.scale.x, 1.3);
@@ -139,31 +139,28 @@ test('glossy eye layers follow gaze and hide during sleep while lips animate', (
   assert.ok(corneas.every(c => c.visible));
 });
 
-test('eyelids cover the eyes progressively and sleep restores the selected openness', t => {
-  t.mock.method(THREE.TextureLoader.prototype, 'load', () => new THREE.Texture());
-  for (const face of [null, 'data:image/jpeg;base64,photo']) {
-    for (const openness of [0, 0.5, 1]) {
-      const model = buildAvatar({ face, eyelidOpenness: openness, eyeSize: 1.3 });
-      const lids = model.getObjectsByProperty('name', 'eyelid');
-      assert.equal(lids.length, 4);
-      for (const lid of lids) {
-        assert.equal(lid.scale.x, 1.3);
-        assert.equal(lid.morphTargetInfluences[0], 1 - openness);
-        const index = 4 * 17 + 8;
-        const openY = lid.geometry.attributes.position.getY(index);
-        const closedY = lid.geometry.morphAttributes.position[0].getY(index);
-        const edge = openY * openness + closedY * (1 - openness);
-        assert.ok(Math.abs(edge - (lid.userData.upper ? 1 : -1) * 0.0296 * openness) < 1e-6);
-      }
-      animateAvatar(model, 1, { look: 1 });
-      assert.ok(model.getObjectsByProperty('name', 'eyeGaze').every(eye => eye.visible === (openness > 0)));
-      assert.ok(model.getObjectsByProperty('name', 'sleepLid').every(line => line.visible === (openness === 0)));
-      animateAvatar(model, 2, { activity: 'sleep' });
-      assert.ok(lids.every(lid => lid.morphTargetInfluences[0] === 1));
-      assert.ok(model.getObjectsByProperty('name', 'eyeGaze').every(eye => !eye.visible));
-      animateAvatar(model, 3, {});
-      assert.ok(lids.every(lid => lid.morphTargetInfluences[0] === 1 - openness));
+test('eyelids cover the eyes progressively and sleep restores the selected openness', () => {
+  for (const openness of [0, 0.5, 1]) {
+    const model = buildAvatar({ eyelidOpenness: openness, eyeSize: 1.3 });
+    const lids = model.getObjectsByProperty('name', 'eyelid');
+    assert.equal(lids.length, 4);
+    for (const lid of lids) {
+      assert.equal(lid.scale.x, 1.3);
+      assert.equal(lid.morphTargetInfluences[0], 1 - openness);
+      const index = 4 * 17 + 8;
+      const openY = lid.geometry.attributes.position.getY(index);
+      const closedY = lid.geometry.morphAttributes.position[0].getY(index);
+      const edge = openY * openness + closedY * (1 - openness);
+      assert.ok(Math.abs(edge - (lid.userData.upper ? 1 : -1) * 0.0296 * openness) < 1e-6);
     }
+    animateAvatar(model, 1, { look: 1 });
+    assert.ok(model.getObjectsByProperty('name', 'eyeGaze').every(eye => eye.visible === (openness > 0)));
+    assert.ok(model.getObjectsByProperty('name', 'sleepLid').every(line => line.visible === (openness === 0)));
+    animateAvatar(model, 2, { activity: 'sleep' });
+    assert.ok(lids.every(lid => lid.morphTargetInfluences[0] === 1));
+    assert.ok(model.getObjectsByProperty('name', 'eyeGaze').every(eye => !eye.visible));
+    animateAvatar(model, 3, {});
+    assert.ok(lids.every(lid => lid.morphTargetInfluences[0] === 1 - openness));
   }
 });
 
@@ -194,10 +191,9 @@ test('avatars blink independently, respecting selected openness, sleep and reduc
   assert.ok(closed.getObjectsByProperty('name', 'eyeGaze').every(eye => !eye.visible));
 });
 
-test('eyebrows match customized hair color and remain expressive on photo faces', t => {
-  t.mock.method(THREE.TextureLoader.prototype, 'load', () => new THREE.Texture());
+test('eyebrows match customized hair color and remain expressive', () => {
   for (const hair of ['#e1c276', '#233445']) {
-    const model = buildAvatar({ face: 'data:image/jpeg;base64,photo', hair, hairStyle: 'long' });
+    const model = buildAvatar({ hair, hairStyle: 'long' });
     const left = model.getObjectByName('browL'), right = model.getObjectByName('browR');
     assert.equal(left.material.color.getHexString(), hair.slice(1));
     assert.equal(right.material.color.getHexString(), hair.slice(1));
@@ -210,9 +206,8 @@ test('eyebrows match customized hair color and remain expressive on photo faces'
   }
 });
 
-test('modeled lips remain visible on neutral photo faces', t => {
-  t.mock.method(THREE.TextureLoader.prototype, 'load', () => new THREE.Texture());
-  const model = buildAvatar({ face: 'data:image/jpeg;base64,photo', usePhoto: true });
+test('modeled lips remain visible on customizable avatars', () => {
+  const model = buildAvatar({});
   animateAvatar(model, 1, { mood: 'neutral' });
   assert.equal(model.getObjectByName('mouth').visible, true);
   assert.equal(model.getObjectByName('upperLip').visible, true);
@@ -257,20 +252,17 @@ test('walking style follows the model after multiplayer metadata replacement and
   assert.equal(angle(energetic), angle(standard));
 });
 
-test('eye gaze moves within the eyes on photo and non-photo avatars', t => {
-  t.mock.method(THREE.TextureLoader.prototype, 'load', () => new THREE.Texture());
-  for (const face of [null, 'data:image/jpeg;base64,photo']) {
-    const model = buildAvatar({ face, usePhoto: true });
-    const eyes = model.getObjectsByProperty('name', 'eyeGaze');
-    assert.equal(eyes.length, 2);
-    animateAvatar(model, 1, { look: 1.2 });
-    for (const eye of eyes) assert.ok(eye.position.x > eye.userData.baseX && eye.position.x - eye.userData.baseX <= 0.0171);
-    assert.ok(model.getObjectByName('headPivot').rotation.y > 0);
-    animateAvatar(model, 2, { look: -1.2 });
-    for (const eye of eyes) assert.ok(eye.position.x < eye.userData.baseX);
-    animateAvatar(model, 3, { calm: true });
-    for (const eye of eyes) assert.equal(eye.position.x, eye.userData.baseX);
-  }
+test('eye gaze moves within the eyes on customizable avatars', () => {
+  const model = buildAvatar({});
+  const eyes = model.getObjectsByProperty('name', 'eyeGaze');
+  assert.equal(eyes.length, 2);
+  animateAvatar(model, 1, { look: 1.2 });
+  for (const eye of eyes) assert.ok(eye.position.x > eye.userData.baseX && eye.position.x - eye.userData.baseX <= 0.0171);
+  assert.ok(model.getObjectByName('headPivot').rotation.y > 0);
+  animateAvatar(model, 2, { look: -1.2 });
+  for (const eye of eyes) assert.ok(eye.position.x < eye.userData.baseX);
+  animateAvatar(model, 3, { calm: true });
+  for (const eye of eyes) assert.equal(eye.position.x, eye.userData.baseX);
 });
 
 test('idle gaze and body movement are subtle and respect reduced motion', () => {

@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { blockedPoint } from '../nav.js';
+import { blockedPoint, findPath } from '../nav.js';
 import { createMidwayAvenue, midwaySeason } from '../public/midway-avenue.js';
-import { ENTRANCE_FEATURES, ENTRANCE_FLOW, MIDWAY_ACCESSIBILITY, MIDWAY_ACCESSIBLE_REST_BAYS, MIDWAY_AVENUE, MIDWAY_BENCHES, MIDWAY_LINKS, MIDWAY_OBSTACLES, MIDWAY_SHOPS } from '../public/midway-layout.js';
+import { ENTRANCE_FEATURES, ENTRANCE_FLOW, MIDWAY_ACCESSIBILITY, MIDWAY_ACCESSIBLE_REST_BAYS, MIDWAY_AVENUE, MIDWAY_BENCHES, MIDWAY_FOOD_STALLS, MIDWAY_FOOD_TABLES, MIDWAY_FOOD_TENTS, MIDWAY_FOOD_TIE_DOWNS, MIDWAY_LINKS, MIDWAY_OBSTACLES, MIDWAY_SHOPS } from '../public/midway-layout.js';
 import { createParkEntryArea } from '../public/park-entry.js';
 import { isGrassy } from '../public/nature-layout.js';
 import { PARK_BRAND, PARK_BRAND_COLORS } from '../public/park-brand.js';
 import { createParkEntrance, isParkOpen } from '../public/park-branding.js';
 import { createParkAudio } from '../public/park-audio.js';
 import { canJoinParade, createParkMascot, MASCOT_NAME } from '../public/park-mascot.js';
+import createRuntime from '../public/angelscript-runtime.mjs';
+import { buildParkDetails } from '../public/wildlife-models.js';
 import { readFile } from 'node:fs/promises';
 
 test('park identity and black-maroon-gold branding are displayed on the entrance gateway', async () => {
@@ -47,6 +49,7 @@ test('park identity and black-maroon-gold branding are displayed on the entrance
 
 test('park audio has an opt-in original theme, welcome announcement and ride sound cues', async () => {
   const oscillators = [];
+  const frequencies = [];
   const context = {
     state: 'suspended',
     currentTime: 1,
@@ -54,7 +57,7 @@ test('park audio has an opt-in original theme, welcome announcement and ride sou
     async resume() { this.state = 'running'; },
     createOscillator() {
       const oscillator = {
-        frequency: { setValueAtTime() {} },
+        frequency: { setValueAtTime(value) { frequencies.push(value); } },
         connect() {},
         start() {},
         stop() {}
@@ -93,8 +96,12 @@ test('park audio has an opt-in original theme, welcome announcement and ride sou
     assert.equal(oscillators.length, 0);
     assert.equal(await audio.setEffectsEnabled(true), true);
     const soundEffectCount = oscillators.length;
-    audio.playRideCue(false);
+    audio.playRideCue(false, 'wheel');
     assert.equal(oscillators.length, soundEffectCount + 3);
+    const wheelCue = frequencies.slice(-3);
+    audio.playRideCue(false, 'carousel');
+    assert.equal(oscillators.length, soundEffectCount + 6);
+    assert.notDeepEqual(frequencies.slice(-3), wheelCue);
     assert.equal(await audio.setEffectsEnabled(false), false);
     const mutedEffectsCount = oscillators.length;
     audio.playRideCue(true);
@@ -217,6 +224,10 @@ test('Midway Avenue is a clear north-south route with collision-matched shops an
   assert.ok(MIDWAY_AVENUE.north < MIDWAY_AVENUE.south);
   assert.ok(MIDWAY_AVENUE.south >= 31);
   assert.equal(MIDWAY_SHOPS.length, 6);
+  assert.equal(MIDWAY_FOOD_TENTS.length, 3);
+  assert.equal(MIDWAY_FOOD_STALLS.length, MIDWAY_FOOD_TENTS.length);
+  assert.equal(MIDWAY_FOOD_TABLES.length, MIDWAY_FOOD_TENTS.length * 2);
+  assert.equal(MIDWAY_FOOD_TIE_DOWNS.length, MIDWAY_FOOD_TENTS.length * 4);
   assert.equal(MIDWAY_BENCHES.length, 4);
   for (const z of [-46, -40, -30, -24, -18, -10, 0, 10, 20, 28, 31]) {
     assert.equal(blockedPoint(MIDWAY_AVENUE.x, z, 0.3), false, `avenue blocked at z=${z}`);
@@ -228,6 +239,17 @@ test('Midway Avenue is a clear north-south route with collision-matched shops an
   for (const obstacle of MIDWAY_OBSTACLES) {
     assert.equal(blockedPoint(obstacle.x, obstacle.z, 0), true);
     assert.equal(isGrassy(obstacle.x, obstacle.z), false);
+  }
+  for (const tent of MIDWAY_FOOD_TENTS) {
+    const inward = -Math.sign(tent.x);
+    const route = findPath(tent.x + inward * 6, tent.z, tent.x, tent.z, 0.3);
+    assert.ok(route.path.length, `food tent entrance blocked for ${tent.name}`);
+  }
+  for (const table of MIDWAY_FOOD_TABLES) {
+    const tent = MIDWAY_FOOD_TENTS.find(item => item.name === table.tent);
+    const inward = -Math.sign(tent.x);
+    const route = findPath(tent.x + inward * 6, tent.z, table.x - Math.sign(table.x) * 2, table.z, 0.3);
+    assert.ok(route.path.length, `picnic table inaccessible for ${table.tent}`);
   }
   assert.equal(MIDWAY_LINKS.length, 3);
   for (const link of MIDWAY_LINKS) {
@@ -283,7 +305,8 @@ test('Midway Avenue signage and seasonal stage animate and respond to nearby pla
     assert.ok(souvenirs.getObjectByName('mascotSouvenirShirt'));
     assert.ok(performer);
     assert.ok(sculpture);
-    assert.equal(scene.children.filter(o => o.name.startsWith('midwayShop:')).length, 6);
+    assert.equal(scene.children.filter(o => o.name.startsWith('midwayShop:')).length, 3);
+    assert.equal(scene.children.filter(o => o.name.startsWith('midwayFoodTent:')).length, 0);
     assert.equal(scene.children.filter(o => o.name === 'midwayRideConnection').length, MIDWAY_LINKS.length);
     assert.equal(avenue.season, 'Summer Celebration');
 
@@ -295,6 +318,51 @@ test('Midway Avenue signage and seasonal stage animate and respond to nearby pla
     avenue.update(2, { x: 30, z: 30 });
     assert.notEqual(sculpture.rotation.y, rotation);
     assert.ok(sculpture.children[0].material.emissiveIntensity < 1.1);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test('Midway food tents render AngelScript models with staff, seating, lights, and tie-down barricades', async () => {
+  const [wasm, script] = await Promise.all([
+    readFile(new URL('../public/angelscript-runtime.wasm', import.meta.url)),
+    readFile(new URL('../public/park-details.as', import.meta.url), 'utf8')
+  ]);
+  const runtime = await createRuntime({ wasmBinary: wasm });
+  const foodTentParts = buildParkDetails(runtime, script).foodTent;
+  const previousDocument = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillRect() {},
+        strokeRect() {},
+        fillText() {}
+      })
+    }),
+    createElementNS: () => ({ addEventListener() {}, removeEventListener() {} })
+  };
+  try {
+    const scene = new THREE.Scene();
+    createMidwayAvenue(scene, new Date(2026, 6, 1), foodTentParts);
+    const names = [], staff = [];
+    scene.traverse(object => {
+      names.push(object.name);
+      if (object.userData.role === 'food-vendor-attendant') staff.push(object);
+    });
+    assert.equal(scene.children.filter(object => object.name.startsWith('midwayFoodTent:')).length, 3);
+    assert.equal(scene.getObjectsByProperty('name', 'midwayFoodTentCanopyPanel').length, 24);
+    const canopyNormal = scene.getObjectByName('midwayFoodTentCanopyPanel').geometry.getAttribute('normal');
+    assert.ok(canopyNormal.getY(0) > 0, 'AngelScript tent panels face upward for lighting');
+    assert.equal(scene.getObjectsByProperty('name', 'midwayFoodTentStringLight').length, 24);
+    assert.equal(names.filter(name => name.startsWith('midwayFoodPicnicTable:')).length, 6);
+    assert.equal(staff.length, 3);
+    assert.ok(staff.every(attendant => attendant.userData.monitorsDiningArea));
+    assert.equal(names.filter(name => name.startsWith('midwayFoodTieDownBarricade:')).length, 12);
+    assert.ok(scene.getObjectsByProperty('name', 'midwayFoodTentStall:Sweet Treats').length);
+    assert.ok(scene.getObjectsByProperty('name', 'midwayFoodTentAttendant:Sweet Treats').length);
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;

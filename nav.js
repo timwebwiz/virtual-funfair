@@ -23,7 +23,15 @@ export const OBSTACLES = [
   circle(POND.x, POND.z, POND.r + 0.25),
   ...TREES.map(tree => circle(tree.x, tree.z, 0.5)),
   ...Array.from({ length: 6 }, (_, i) => { const a = i / 6 * Math.PI * 2; return rect(Math.cos(a) * 18, Math.sin(a) * 18, 2, 1.5, a); }), // booths
-  ...STATIONS.map(s => rect(s.x, s.z, 2.5, 2, Math.atan2(s.z, s.x))),
+  ...STATIONS.flatMap(s => {
+    const angle = Math.atan2(s.z, s.x), radialX = Math.cos(angle), radialZ = Math.sin(angle), tangentX = -radialZ, tangentZ = radialX;
+    const point = (tangent, radial) => [s.x + tangent * tangentX + radial * radialX, s.z + tangent * tangentZ + radial * radialZ];
+    return [
+      ...[-2.42, 2.42].map(tangent => rect(...point(tangent, 0), 0.08, 2, angle)),
+      rect(...point(0, 1.92), 2.5, 0.08, angle),
+      ...[-1, 1].map(side => rect(...point(side * 1.7, -1.92), 0.8, 0.08, angle))
+    ];
+  }),
   ...MIDWAY_OBSTACLES.map(o => rect(o.x, o.z, o.halfDepth, o.halfWidth, 0))
 ];
 

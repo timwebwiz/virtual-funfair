@@ -8,13 +8,50 @@ export const MIDWAY_ACCESSIBILITY = {
 };
 
 export const MIDWAY_SHOPS = [
-  { name: 'Sweet Treats', x: -8.5, z: -42, color: PARK_BRAND.maroon },
+  { name: 'Sweet Treats', x: -8.5, z: -42, color: PARK_BRAND.maroon, kind: 'food' },
   { name: 'Park Souvenirs', x: 8.5, z: -42, color: PARK_BRAND.gold },
-  { name: 'Fresh Lemonade', x: -8.5, z: -8, color: PARK_BRAND.black },
-  { name: 'Snack Stop', x: 8.5, z: -8, color: PARK_BRAND.maroon },
+  { name: 'Fresh Lemonade', x: -8.5, z: -2, color: PARK_BRAND.black, kind: 'food' },
+  { name: 'Snack Stop', x: 8.5, z: -2, color: PARK_BRAND.maroon, kind: 'food' },
   { name: 'Games & Gifts', x: -8.5, z: 25, color: PARK_BRAND.gold },
   { name: 'Flower Cart', x: 8.5, z: 25, color: PARK_BRAND.black }
 ];
+
+export const MIDWAY_FOOD_TENTS = MIDWAY_SHOPS
+  .filter(shop => shop.kind === 'food')
+  .map(shop => ({ ...shop, radius: 5, eaveHeight: 3.1, peakHeight: 5 }));
+
+export const MIDWAY_FOOD_STALLS = MIDWAY_FOOD_TENTS.map(tent => {
+  const inward = -Math.sign(tent.x);
+  return {
+    name: tent.name,
+    x: tent.x + inward * 2.8,
+    z: tent.z + inward * 2.3,
+    inward,
+    halfWidth: 0.65,
+    halfDepth: 1.8
+  };
+});
+
+export const MIDWAY_FOOD_TABLES = MIDWAY_FOOD_TENTS.flatMap(tent => {
+  const outward = Math.sign(tent.x);
+  return [-1, 1].map(side => ({
+    tent: tent.name,
+    x: tent.x + outward * 1.35,
+    z: tent.z + side * 1.85,
+    halfWidth: 1.3,
+    halfDepth: 1.45
+  }));
+});
+
+export const MIDWAY_FOOD_TIE_DOWNS = MIDWAY_FOOD_TENTS.flatMap(tent =>
+  [-1, 1].flatMap(xSide => [-1, 1].map(zSide => ({
+    tent: tent.name,
+    x: tent.x + xSide * 4.55,
+    z: tent.z + zSide * 4.55,
+    halfWidth: 0.75,
+    halfDepth: 0.75
+  })))
+);
 
 export const MIDWAY_BENCHES = [
   { x: -6.5, z: -46 }, { x: 6.5, z: -46 },
@@ -48,7 +85,10 @@ export const MIDWAY_LINKS = [
 ];
 
 export const MIDWAY_OBSTACLES = [
-  ...MIDWAY_SHOPS.map(({ x, z }) => ({ x, z, halfWidth: 1.8, halfDepth: 1.25 })),
+  ...MIDWAY_SHOPS.filter(shop => shop.kind !== 'food').map(({ x, z }) => ({ x, z, halfWidth: 1.8, halfDepth: 1.25 })),
+  ...MIDWAY_FOOD_STALLS.map(({ x, z, halfWidth, halfDepth }) => ({ x, z, halfWidth, halfDepth })),
+  ...MIDWAY_FOOD_TABLES.map(({ x, z, halfWidth, halfDepth }) => ({ x, z, halfWidth, halfDepth })),
+  ...MIDWAY_FOOD_TIE_DOWNS,
   ...MIDWAY_BENCHES.map(({ x, z }) => ({ x, z, halfWidth: 0.5, halfDepth: 1.3 })),
   { x: ENTRANCE_FEATURES.armbandKiosk.x, z: ENTRANCE_FEATURES.armbandKiosk.z, halfWidth: 1.05, halfDepth: 0.75 },
   { x: ENTRANCE_FEATURES.guestServices.x, z: ENTRANCE_FEATURES.guestServices.z, halfWidth: 1.05, halfDepth: 0.75 },

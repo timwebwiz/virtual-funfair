@@ -18,7 +18,6 @@
  button,input{font-size:16px;padding:10px;margin:6px;border-radius:8px;border:0}
  button{background:var(--park-gold);color:var(--park-black);font-weight:700;cursor:pointer}
  button:hover{background:var(--park-cream)}
- video,canvas#snap{width:240px;border-radius:12px;display:none;margin:auto}
  #custom{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:#000b;z-index:5;overflow:auto}
  #custom .panel{display:flex;gap:16px;background:var(--park-black);border:2px solid var(--park-gold);padding:18px;border-radius:16px;max-width:620px;flex-wrap:wrap;justify-content:center;max-height:96vh;overflow:auto}
  #fields{display:flex;flex-direction:column;gap:4px;min-width:240px}
@@ -27,35 +26,35 @@
  .row input[type=color]{padding:0;height:28px}
  .row input[type=checkbox]{width:auto}
  #preview{width:220px;height:300px;background:linear-gradient(var(--park-maroon),var(--park-black));border-radius:12px}
- #hud{position:fixed;top:8px;left:8px;font-size:14px;text-shadow:0 0 4px #000}
+ #hud{position:fixed;top:8px;right:8px;left:auto;z-index:2;max-width:calc(100vw - 380px);font-size:14px;text-align:right;text-shadow:0 0 4px #000}
  #natureRuntimeStatus{position:fixed;left:8px;top:75px;font-size:13px;background:#693c00;padding:4px;border-radius:4px}
  #natureRuntimeStatus:empty{display:none}
  #chat{position:fixed;bottom:8px;left:8px;display:none}
- #joy{position:fixed;bottom:20px;right:20px;width:120px;height:120px;border-radius:50%;background:#fff3;display:none;touch-action:none}
- #park{position:fixed;top:34px;left:50%;transform:translateX(-50%);font-size:13px;background:#171316eF;border:1px solid var(--park-gold);padding:5px 12px;border-radius:8px;pointer-events:none;max-width:calc(100vw - 16px);text-align:center;white-space:normal}
+ #joy{position:fixed;bottom:calc(72px + env(safe-area-inset-bottom,0px));right:20px;width:120px;height:120px;border-radius:50%;background:#fff3;display:none;touch-action:none}
+ #park{position:fixed;top:8px;left:8px;transform:none;z-index:3;font-size:13px;background:#171316eF;border:1px solid var(--park-gold);padding:5px 12px;border-radius:8px;pointer-events:none;max-width:min(360px,calc(100vw - 16px));box-sizing:border-box;text-align:left;white-space:normal}
  #parkIdentity{display:block;color:var(--park-gold);font-size:15px;letter-spacing:.04em}
  #radio{font:12px monospace;color:#7CFC00;background:#000a;padding:6px;border-radius:8px;max-height:150px;overflow:auto}
  #radio div{margin:2px 0}
- #acts{position:fixed;bottom:20px;left:12px;display:none;gap:8px;flex-wrap:wrap;max-width:190px}
- #acts button{width:56px;height:56px;border-radius:50%;font-size:22px;padding:0;opacity:.85;touch-action:manipulation}
+ #acts{position:fixed;bottom:calc(72px + env(safe-area-inset-bottom,0px));left:8px;display:none;gap:4px;flex-wrap:wrap;max-width:180px}
+ #acts button{width:48px;height:48px;border-radius:50%;font-size:20px;padding:0;margin:2px;opacity:.85;touch-action:manipulation}
  #rideSafetyControls{position:fixed;left:8px;top:204px;z-index:4;display:none;background:#000d;padding:8px;border-radius:10px;max-width:250px;font-size:12px}
  #rideSafetyControls button{display:block;width:100%;margin:5px 0;padding:8px;font-size:13px}
  #rideEmergency{background:#c62828;color:#fff}
  #rideAssist{background:#176b59;color:#fff}
  #rideSafetyTitle{display:block;margin:2px 0 6px}
  #nub{position:absolute;width:50px;height:50px;border-radius:50%;background:#fff8;left:35px;top:35px}
- #activities{position:fixed;right:8px;top:110px;z-index:4}
+ #activities{position:fixed;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:4}
  #activityPanel,#challenge{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--park-black);border:1px solid var(--park-gold);padding:16px;border-radius:12px;max-width:90vw;max-height:85vh;overflow:auto;text-align:center}
  #activityPanel button{padding:7px;margin:3px}
  #challenge meter{width:200px}
- #armbandButton{position:fixed;right:8px;top:160px;z-index:4;display:none}
- #webcamsButton{position:fixed;right:8px;top:210px;z-index:4;display:none}
+ #armbandButton{position:fixed;right:116px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:4;display:none}
+ #webcamsButton{position:fixed;right:224px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:4;display:none}
  #webcamsPanel{position:fixed;z-index:8;top:8px;left:50%;transform:translateX(-50%);background:#171316f2;border:1px solid var(--park-gold);border-radius:10px;padding:8px;max-width:90vw;text-align:center}
  #webcamsPanel select,#webcamsPanel button{font:inherit;padding:8px;margin:3px}
  #webcamsPanel p{margin:4px;font-size:12px}
  #voiceControls{position:fixed;left:8px;top:110px;z-index:4;display:none;background:#000b;border-radius:8px;padding:4px;max-width:230px;font-size:12px}
  #voiceControls button{font-size:13px;padding:6px;margin:2px}
- #parkAudioControls{position:fixed;right:8px;top:76px;z-index:4;display:none;background:#171316eF;border:1px solid var(--park-gold);border-radius:8px;padding:4px;max-width:230px;font-size:12px}
+ #parkAudioControls{position:fixed;right:8px;top:auto;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:4;display:none;background:#171316eF;border:1px solid var(--park-gold);border-radius:8px;padding:4px;max-width:230px;font-size:12px}
  #parkAudioControls[open]{max-height:70vh;overflow:auto}
  #parkAudioControls summary{color:var(--park-gold);cursor:pointer;font-weight:700;padding:4px}
  #parkAudioControls button{font-size:12px;padding:6px;margin:2px}
@@ -74,6 +73,14 @@
  #armband .arm-wide{grid-column:1/-1}
  #armband .arm-row{border-top:1px solid #ffffff44;padding:8px 0;overflow-wrap:anywhere}
  #armband textarea{max-width:100%;font:inherit}
+ @media(max-width:520px){
+  #hud{top:64px;right:8px;left:8px;max-width:none;font-size:12px;text-align:left}
+  #natureRuntimeStatus{top:150px}
+  #activities,#armbandButton,#webcamsButton{font-size:12px;padding:8px 5px;margin:2px;white-space:nowrap}
+  #armbandButton{right:94px}
+  #webcamsButton{right:182px}
+  #parkAudioControls{bottom:calc(236px + env(safe-area-inset-bottom,0px))}
+ }
 </style></head><body>
 <div id="ui"><div class="card">
  <img class="park-logo" src="/park-logo.svg" alt="Virtual Funfair Amusement Park. Let's Get This Party Started!">
@@ -81,7 +88,7 @@
  <p>Let's Get This Party Started!</p>
  <p>Install from your browser's menu to play in an app window. An internet connection is required.</p>
  <p>Xbox and PlayStation controllers: left stick to move, right stick to look, A/Cross to jump, B/Circle to lift or drop, X/Square to wave, Y/Triangle to cheer, RT/R1 to sprint. Menus require touch, mouse or keyboard.</p>
- <p>Add a photo of yourself to create your 3-D avatar.</p>
+ <p>Design your own fully customizable 3-D avatar.</p>
  <p>Explore accessible Midway Avenue, with a flush, clearly marked route, rest spaces beside benches, seasonal shops and live performances.</p>
  <p>Meet Funfair Flamingo, the park's official mascot, on Midway Avenue!</p>
  <details><summary>Park rules and conduct</summary><ol data-park-rules style="text-align:left"></ol><p>Violations may lead to warnings, temporary suspensions or permanent account bans after human review. Guests can enter anonymously; account restrictions cannot reliably identify them.</p></details>
@@ -96,10 +103,7 @@
  </section>
  <img src="/funfair-flamingo.svg" alt="Funfair Flamingo in a pink fedora and sunglasses, holding a mocktail." style="width:120px;height:auto">
  <input id="name" placeholder="Your name" maxlength="20"><br>
- <input id="file" type="file" accept="image/*" capture="user"><br>
- <button id="cam">📷 Use camera</button><button id="shot" style="display:none">Capture</button>
- <video id="vid" autoplay playsinline muted></video><canvas id="snap" width="256" height="256"></canvas>
- <br><button id="custBtn">🎨 Customize avatar</button><br><button id="go">Enter the Park</button>
+ <button id="custBtn">🎨 Customize avatar</button><br><button id="go">Enter the Park</button>
  <p id="msg" style="font-size:12px"></p>
 </div></div>
 <div id="custom"><div class="panel"><div><canvas id="preview" width="220" height="300"></canvas><p style="font-size:12px;margin:6px 0">Yellow bar = 175 cm. Height and build adjust the stylized avatar.</p></div><div><div id="fields"></div><button id="randomize">🎲 Random</button><button id="custDone">Done</button></div></div></div>

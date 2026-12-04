@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { analyzePhoto, buildAvatar, defaultAvatar, animateAvatar, EMOTES, MOODS } from './avatar.js';
+import { buildAvatar, defaultAvatar, animateAvatar, EMOTES, MOODS } from './avatar.js';
 import { createSpeech, speechAt } from './speech.js';
 import { createVoice } from './voice.js';
 import { createEyeReflections } from './eye-reflections.js';
@@ -28,42 +28,23 @@ import { initCustomizer } from './customizer.js';
 const $ = id => document.getElementById(id);
 let avatar = defaultAvatar();
 try { avatar = { ...avatar, ...JSON.parse(localStorage.getItem('vf-avatar') || '{}') }; } catch {}
+const hadSavedPhoto = Object.hasOwn(avatar, 'face') || Object.hasOwn(avatar, 'usePhoto');
+delete avatar.face;
+delete avatar.usePhoto;
 let xp = +localStorage.getItem('vf-xp') || 0;
 avatar.level = levelFor(xp);
 const stars = l => (l ? ' ' + '★'.repeat(l) : '');
 $('name').value = localStorage.getItem('vf-name') || '';
 const saveAvatar = () => { try { localStorage.setItem('vf-avatar', JSON.stringify(avatar)); } catch {} };
+if (hadSavedPhoto) saveAvatar();
 let onAvatarChange = () => {};
 let parkDetails = null;
 const customizer = initCustomizer({ root: $('custom'), get: () => avatar, set: a => { avatar = a; saveAvatar(); }, getModelDetails: () => parkDetails?.avatar });
 const openCustom = () => { $('custom').style.display = 'flex'; customizer.show(); };
 const closeCustom = () => { $('custom').style.display = 'none'; customizer.hide(); onAvatarChange(); };
 $('custBtn').onclick = openCustom; $('custDone').onclick = closeCustom;
-const photoAvatar = p => { avatar = { ...avatar, ...p }; saveAvatar(); };
 let rideAudio = null;
 
-// ---------- Photo capture / upload ----------
-const loadImg = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = src; });
-$('file').onchange = async e => {
-  const f = e.target.files[0]; if (!f) return;
-  photoAvatar(analyzePhoto(await loadImg(URL.createObjectURL(f))));
-  $('msg').textContent = 'Photo loaded ✔';
-};
-let stream;
-$('cam').onclick = async () => {
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-    $('vid').srcObject = stream; $('vid').style.display = 'block'; $('shot').style.display = 'inline';
-  } catch { $('msg').textContent = 'Camera unavailable; upload a photo instead.'; }
-};
-$('shot').onclick = () => {
-  const c = $('snap'), v = $('vid');
-  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-  photoAvatar(analyzePhoto(c));
-  stream.getTracks().forEach(t => t.stop());
-  v.style.display = 'none'; $('shot').style.display = 'none';
-  $('msg').textContent = 'Photo captured ✔';
-};
 $('go').onclick = async () => {
   $('go').disabled = true;
   if (typeof AudioContext !== 'undefined') rideAudio = new AudioContext();
@@ -170,7 +151,7 @@ function start(name, models) {
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(22, 64), new THREE.MeshStandardMaterial({ color: '#d9c9a3' }));
   plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.01; plaza.receiveShadow = true; scene.add(plaza);
-  const midwayAvenue = createMidwayAvenue(scene);
+  const midwayAvenue = createMidwayAvenue(scene, undefined, parkDetails?.foodTent);
   const parkEntry = createParkEntryArea(scene);
   const mascot = createParkMascot(scene, parkDetails, midwayAvenue.season);
 
@@ -313,14 +294,77 @@ function start(name, models) {
 
   const buildStation = st => {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 4), new THREE.MeshStandardMaterial({ color: '#f8f9fa' })); body.position.y = 1.5; body.castShadow = true; g.add(body);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.3, 4.6), new THREE.MeshStandardMaterial({ color: '#e63946' })); roof.position.y = 3.15; g.add(roof);
-    const red = new THREE.MeshStandardMaterial({ color: '#e63946', emissive: '#e63946', emissiveIntensity: 0.4 });
-    for (const sz of [1, -1]) {
-      const a = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.4, 0.05), red), b = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.4, 0.05), red);
-      a.position.set(0, 1.8, sz * 2.03); b.position.copy(a.position); g.add(a, b);
+    const wall = new THREE.MeshStandardMaterial({ color: '#f8f9fa', roughness: 0.95 });
+    const mortar = new THREE.MeshStandardMaterial({ color: '#d4d9df', roughness: 1 });
+    const red = new THREE.MeshStandardMaterial({ color: '#d62828', emissive: '#8f1010', emissiveIntensity: 0.25 });
+    const add = (geometry, material, x, y, z) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; g.add(mesh); return mesh;
+    };
+    add(new THREE.BoxGeometry(4.84, 0.2, 3.84), new THREE.MeshStandardMaterial({ color: '#d9dde1' }), 0, 0.1, 0);
+    add(new THREE.BoxGeometry(0.16, 3, 4), wall, -2.42, 1.6, 0);
+    add(new THREE.BoxGeometry(0.16, 3, 4), wall, 2.42, 1.6, 0);
+    add(new THREE.BoxGeometry(5, 3, 0.16), wall, 0, 1.6, -1.92);
+    for (const x of [-1.7, 1.7]) {
+      const direction = Math.sign(x);
+      add(new THREE.BoxGeometry(0.36, 3, 0.16), wall, x - direction * 0.62, 1.6, 1.92);
+      add(new THREE.BoxGeometry(0.36, 3, 0.16), wall, x + direction * 0.62, 1.6, 1.92);
+      add(new THREE.BoxGeometry(0.88, 1.46, 0.16), wall, x, 0.73, 1.92);
+      add(new THREE.BoxGeometry(0.88, 0.86, 0.16), wall, x, 2.57, 1.92);
     }
-    g.add(at(nameTag('First Aid'), 0, 4.2, 0));
+    add(new THREE.BoxGeometry(1.8, 0.65, 0.16), wall, 0, 2.675, 1.92);
+    add(new THREE.BoxGeometry(5.2, 0.22, 4.2), wall, 0, 3.21, 0);
+
+    for (const x of [-2.51, 2.51]) {
+      for (let y = 0.5; y < 3; y += 0.5) add(new THREE.BoxGeometry(0.015, 0.018, 3.85), mortar, x, y, 0);
+      for (let row = 0; row < 6; row++) {
+        const offset = row % 2 ? 0.5 : 0;
+        for (let z = -1.5 + offset; z <= 1.5; z += 1) add(new THREE.BoxGeometry(0.018, 0.48, 0.018), mortar, x, row * 0.5 + 0.25, z);
+      }
+    }
+    for (let y = 0.5; y < 3; y += 0.5) add(new THREE.BoxGeometry(4.85, 0.018, 0.015), mortar, 0, y, -2.01);
+    for (let row = 0; row < 6; row++) {
+      const offset = row % 2 ? 0.5 : 0;
+      for (let x = -2; x <= 2; x += 1) add(new THREE.BoxGeometry(0.018, 0.48, 0.018), mortar, x + offset, row * 0.5 + 0.25, -2.01);
+    }
+
+    const glass = new THREE.MeshStandardMaterial({ color: '#9bd8f2', emissive: '#367a96', emissiveIntensity: 0.15, transparent: true, opacity: 0.55, roughness: 0.2, depthWrite: false });
+    const frame = new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.7 });
+    for (const x of [-1.7, 1.7]) {
+      add(new THREE.BoxGeometry(1.08, 0.88, 0.08), frame, x, 1.8, 2.04);
+      add(new THREE.BoxGeometry(0.88, 0.68, 0.035), glass, x, 1.8, 2.1);
+      add(new THREE.BoxGeometry(0.04, 0.68, 0.04), frame, x, 1.8, 2.13);
+      add(new THREE.BoxGeometry(0.88, 0.04, 0.04), frame, x, 1.8, 2.13);
+    }
+
+    const doorFrame = new THREE.MeshStandardMaterial({ color: '#526575', roughness: 0.75 });
+    for (const x of [-0.95, 0.95]) add(new THREE.BoxGeometry(0.12, 2.35, 0.14), doorFrame, x, 1.375, 2.08);
+    add(new THREE.BoxGeometry(2, 0.12, 0.14), doorFrame, 0, 2.35, 2.08);
+    for (const z of [-2.04, 2.08]) {
+      add(new THREE.BoxGeometry(1.3, 0.26, 0.08), red, 0, 2.62, z);
+      add(new THREE.BoxGeometry(0.26, 0.82, 0.08), red, 0, 2.62, z);
+    }
+    const stationTag = nameTag(st.name.toUpperCase());
+    stationTag.scale.set(2.4, 0.6, 1); g.add(at(stationTag, 0, 3.62, 2.1));
+
+    const cabinet = new THREE.MeshStandardMaterial({ color: '#f2f4f6', roughness: 0.8 });
+    add(new THREE.BoxGeometry(0.8, 1.45, 0.55), cabinet, -1.45, 0.95, -0.95);
+    add(new THREE.BoxGeometry(0.52, 0.46, 0.04), red, -1.45, 1.05, -0.65);
+    add(new THREE.BoxGeometry(0.38, 0.1, 0.05), frame, -1.45, 1.05, -0.62);
+    add(new THREE.BoxGeometry(0.1, 0.38, 0.05), frame, -1.45, 1.05, -0.62);
+    add(new THREE.BoxGeometry(0.72, 0.08, 0.5), doorFrame, 1.42, 0.75, -1.1);
+    for (const y of [0.98, 1.24, 1.5]) add(new THREE.BoxGeometry(0.72, 0.035, 0.5), frame, 1.42, y, -1.1);
+    for (const y of [1.05, 1.31, 1.57]) add(new THREE.BoxGeometry(0.2, 0.18, 0.2), red, 1.42, y, -1.1);
+
+    const stretcherFrame = new THREE.MeshStandardMaterial({ color: '#aeb8c4', metalness: 0.55, roughness: 0.45 });
+    add(new THREE.BoxGeometry(1.65, 0.12, 0.62), new THREE.MeshStandardMaterial({ color: '#f4f1ec' }), 0.25, 0.82, 0.65);
+    add(new THREE.BoxGeometry(1.8, 0.08, 0.72), stretcherFrame, 0.25, 0.72, 0.65);
+    for (const x of [-0.48, 0.98]) for (const z of [0.39, 0.91]) {
+      add(new THREE.CylinderGeometry(0.035, 0.035, 0.52, 8), stretcherFrame, x, 0.42, z);
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.025, 6, 12), stretcherFrame);
+      wheel.rotation.y = Math.PI / 2; wheel.position.set(x, 0.18, z); g.add(wheel);
+    }
+    g.position.set(st.x, 0, st.z); g.lookAt(0, 0, 0); scene.add(g);
     g.position.set(st.x, 0, st.z); g.lookAt(0, 0, 0); scene.add(g);
   };
   const at = (o, x, y, z) => { o.position.set(x, y, z); return o; };
@@ -349,10 +393,6 @@ function start(name, models) {
       for (const x of [-0.8, 0.8]) marker.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1), new THREE.MeshStandardMaterial({ color: '#ffffff' })), x, 0.5, -2.5));
     }
     marker.position.set(f.x, heightAt(f.x, f.z), f.z); scene.add(marker);
-  }
-  for (const ride of Object.values(RIDES)) {
-    const tag = nameTag(`${ride.label} entrance`);
-    tag.position.set(ride.x, heightAt(ride.x, ride.z) + 2.5, ride.z); scene.add(tag);
   }
   const buildRideApproach = (x, entranceZ, depth, color) => {
     const deck = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.16, depth), new THREE.MeshStandardMaterial({ color: '#c4a574', roughness: 1 }));
@@ -395,16 +435,19 @@ function start(name, models) {
     const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 256;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#17233c'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 12; ctx.strokeRect(6, 6, 500, 244);
-    ctx.textAlign = 'center'; ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 36px system-ui';
-    ctx.fillText(`${ride.label.toUpperCase()} SAFETY`, 256, 52);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 22px system-ui';
-    ctx.fillText('Wait for operator signal', 256, 94);
-    ctx.fillText('Two operators check restraints', 256, 132);
-    ctx.fillText('Stay seated until stopped', 256, 170);
-    ctx.fillText('Exit when directed', 256, 208);
-    ctx.font = 'bold 18px system-ui'; ctx.fillStyle = '#ffe49a';
-    ctx.fillText('Game only: no age or real-height checks', 256, 238);
+    ctx.strokeStyle = ride.themeColor || '#ffd23f'; ctx.lineWidth = 12; ctx.strokeRect(6, 6, 500, 244);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = 'bold 34px system-ui';
+    ctx.fillText(ride.label.toUpperCase(), 256, 42);
+    ctx.font = '20px system-ui'; ctx.fillText(ride.theme, 256, 69);
+    ctx.fillStyle = '#fff1cf'; ctx.fillRect(34, 82, 444, 40);
+    ctx.fillStyle = '#17233c'; ctx.font = 'bold 24px system-ui';
+    ctx.fillText(`${ride.ticketCost} VIRTUAL TICKETS PER RIDE`, 256, 110);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui';
+    ctx.fillText('Wait for the operator signal', 256, 147);
+    ctx.fillText('Two operators check all restraints', 256, 173);
+    ctx.fillText('Stay seated until stopped; exit when directed', 256, 199);
+    ctx.font = '14px system-ui'; ctx.fillStyle = '#ffe49a';
+    ctx.fillText('Virtual ride · Assistance call box nearby', 256, 229);
     const texture = new THREE.CanvasTexture(canvas), sign = new THREE.Group();
     const postMaterial = new THREE.MeshStandardMaterial({ color: '#555b66', metalness: 0.35 });
     for (const x of [-1.4, 1.4]) {
@@ -467,8 +510,8 @@ function start(name, models) {
     litterMeshes.forEach((mesh, id) => { if (!live.has(id)) { scene.remove(mesh); litterMeshes.delete(id); } });
   };
   let rideFault = [0, 0], rideOperations = {};
-  const playRideCue = emergency => {
-    parkAudio.playRideCue(emergency);
+  const playRideCue = (emergency, ride) => {
+    parkAudio.playRideCue(emergency, ride);
   };
   const npcs = new Map(); // id -> {g, bubble, bt}
   const bubble = () => {
@@ -650,11 +693,11 @@ function start(name, models) {
       for (const key of Object.keys(RIDES)) {
         const phase = rideOperations[key]?.phase;
         if (phase !== previousRideOperations[key]?.phase && phase === 'running') {
-          playRideCue(false);
+          playRideCue(false, key);
           parkAudio.announceRideChange(RIDES[key].label, phase);
         }
         if (phase !== previousRideOperations[key]?.phase && phase === 'stopped') {
-          playRideCue(true);
+          playRideCue(true, key);
           parkAudio.announceRideChange(RIDES[key].label, phase);
         }
       }
@@ -698,7 +741,11 @@ function start(name, models) {
     else if (m.t === 'join') makePlayer(m.player);
     else if (m.t === 'ride') {
       riding = m.ride;
-      if (riding) { rideSeat = m.seat; rideHudStage = ''; activity = 'ride'; meEmote = null; armband.record(`Boarded ${RIDES[riding].label}`); $('hud').textContent = `Boarding is open for the ${RIDES[riding].label}. Two different operators will check restraints before dispatch.`; }
+      if (riding) {
+        rideSeat = m.seat; rideHudStage = ''; activity = 'ride'; meEmote = null; armband.record(`Boarded ${RIDES[riding].label}`);
+        if (m.accountTickets && Number.isSafeInteger(m.ticketsRemaining)) $('ticketBalance').textContent = `${m.ticketsRemaining} virtual tickets`;
+        $('hud').textContent = `Boarding is open for the ${RIDES[riding].label}. ${m.ticketCost} tickets spent; ${m.ticketsRemaining} remain. Two different operators will check restraints before dispatch.`;
+      }
       else { rideHudStage = ''; activity = ''; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
     }
     else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture, parkDetails?.avatar); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; delete u.parts; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }

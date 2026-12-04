@@ -3,33 +3,6 @@ import { createHair, updateHair } from './hair.js';
 import { addModelParts } from './model-parts.js';
 import { FACIAL_HAIR_OPTIONS } from './facial-hair-options.js';
 
-// Photo -> avatar descriptor (small JSON sent to other players).
-// Extracts the face crop, skin tone, hair and clothing colours from the photo.
-// A server-side ML photo-to-3D model can replace this function; the descriptor format stays the same.
-export function analyzePhoto(img) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const ctx = c.getContext('2d');
-  const s = Math.min(img.width, img.height);
-  ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128);
-  const avg = (x, y, w, h) => {
-    const d = ctx.getImageData(x, y, w, h).data;
-    let r = 0, g = 0, b = 0, n = d.length / 4;
-    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-    return '#' + [r, g, b].map(v => Math.round(v / n).toString(16).padStart(2, '0')).join('');
-  };
-  const face = document.createElement('canvas');
-  face.width = face.height = 96;
-  face.getContext('2d').drawImage(c, 24, 8, 80, 80, 0, 0, 96, 96);
-  return {
-    skin: avg(52, 40, 24, 20),   // cheeks/forehead area
-    hair: avg(40, 2, 48, 10),    // top of head
-    shirt: avg(40, 92, 48, 16),  // torso area
-    pants: avg(40, 112, 48, 14), // lower area
-    face: face.toDataURL('image/jpeg', 0.7)
-  };
-}
-
 export const OPTIONS = {
   hairStyle: ['short', 'long', 'bun', 'mohawk', 'ponytail', 'curly', 'bald'],
   ...FACIAL_HAIR_OPTIONS,
@@ -63,7 +36,7 @@ export const defaultAvatar = () => ({
   pants: '#334155', pantsStyle: 'long', shoes: '#222222', hat: 'none', accent: '#c0392b',
   glasses: 'none', backpack: false, height: 175, build: 1, headSize: 1, shoulders: 1, hips: 1,
   skullShape: 'round', chinShape: 'round', chinSize: 1, eyeSize: 1, eyelidOpenness: 1, noseSize: 1, earShape: 'rounded', earSize: 1,
-  nose: 'none', faceFeature: 'none', face: null, usePhoto: true, walkStyle: 'standard', idleGesture: 'auto',
+  nose: 'none', faceFeature: 'none', walkStyle: 'standard', idleGesture: 'auto',
   strength: 5, agility: 5, endurance: 5, mood: 'happy', culture: 'wave', interest: 'thrill', level: 0, lang: 'en', formal: 'casual', space: 'normal'
 });
 
@@ -156,13 +129,6 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
     const ear = new THREE.Group(); ear.name = s < 0 ? 'earL' : 'earR'; ear.position.set(s * 0.247, 1.7, 0.04); ear.scale.setScalar(earSize); HI.add(ear);
     add(ear, earGeometry, skin, 0, 0, 0).scale.set(0.05, 0.08, 0.03);
     add(ear, new THREE.SphereGeometry(1, 16, 12), innerEar, s * 0.008, 0.005, 0.025).scale.set(0.025, 0.049, 0.009);
-  }
-  const hasFace = !!a.face && a.usePhoto !== false;
-  if (hasFace) {
-    const tex = new THREE.TextureLoader().load(a.face);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const face = new THREE.Mesh(new THREE.CircleGeometry(0.2, 32), new THREE.MeshBasicMaterial({ map: tex }));
-    face.position.set(0, 1.7, 0.2); HI.add(face);
   }
   if (a.nose !== 'none') {
     const nose = add(HI, new THREE.SphereGeometry(0.03, 16, 12), skin, 0, a.nose === 'upturned' ? 1.69 : 1.68, 0.25);
@@ -289,7 +255,7 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
     const line = add(HI, new THREE.BoxGeometry(0.055, 0.004, 0.004), dark, s * 0.085, 1.72, 0.27);
     line.scale.x = eyeSize; line.name = 'sleepLid'; line.visible = eyelidOpenness === 0;
   }
-  H.name = 'headPivot'; body.name = 'body'; body.userData.hasFace = hasFace; outer.userData.hasFace = hasFace;
+  H.name = 'headPivot'; body.name = 'body';
 
   // torso
   add(body, new THREE.CapsuleGeometry(0.18, 0.12, 8, 16), shirt, 0, 0.88, 0);

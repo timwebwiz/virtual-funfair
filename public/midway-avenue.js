@@ -9,7 +9,7 @@ import {
   MIDWAY_SHOPS,
   MIDWAY_STAGE
 } from './midway-layout.js';
-import { PARK_BRAND } from './park-brand.js';
+import { PARK_BRAND, PARK_GLOW_BLUE } from './park-brand.js';
 import { getParkLogoTexture } from './park-branding.js';
 
 const SEASONS = [
@@ -40,7 +40,7 @@ function signTexture(text, background) {
   const context = canvas.getContext('2d');
   context.fillStyle = background;
   context.fillRect(0, 0, canvas.width, canvas.height);
-  context.strokeStyle = PARK_BRAND.gold;
+  context.strokeStyle = PARK_GLOW_BLUE;
   context.lineWidth = 8;
   context.strokeRect(5, 5, 502, 118);
   context.fillStyle = PARK_BRAND.cream;
@@ -72,6 +72,14 @@ function buildShop(scene, shop) {
     new THREE.MeshBasicMaterial({ map: signTexture(shop.name, shop.color), side: THREE.DoubleSide })
   ));
   group.add(sign);
+  const signGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(3.05, 0.045, 0.045),
+    new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.4 })
+  );
+  signGlow.position.set(-Math.sign(shop.x) * 1.76, 1.98, 0);
+  signGlow.rotation.y = -Math.sign(shop.x) * Math.PI / 2;
+  signGlow.name = 'midwayShopGlowSign';
+  group.add(signGlow);
 
   for (const z of [-0.95, 0.95]) for (const x of [-1.52, 1.52]) {
     const support = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 1.35, 8), trim);
@@ -379,11 +387,12 @@ export function createMidwayAvenue(scene, date = new Date(), foodTentParts = nul
   const guideStrip = box(
     scene,
     MIDWAY_ACCESSIBILITY.guideStripWidth, 0.004, MIDWAY_AVENUE.south - MIDWAY_AVENUE.north,
-    new THREE.MeshStandardMaterial({ color: PARK_BRAND.cream, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.4, roughness: 0.55 }),
     MIDWAY_AVENUE.x, 0.022, (MIDWAY_AVENUE.south + MIDWAY_AVENUE.north) / 2
   );
   guideStrip.name = 'midwayStepFreeGuideStrip';
   guideStrip.userData.stepFree = true;
+  guideStrip.userData.glowColor = PARK_GLOW_BLUE;
   const border = new THREE.MeshStandardMaterial({ color: PARK_BRAND.black, roughness: 0.9 });
   const gold = new THREE.MeshStandardMaterial({ color: PARK_BRAND.gold, metalness: 0.2, roughness: 0.55 });
   for (const side of [-1, 1]) {
@@ -391,6 +400,14 @@ export function createMidwayAvenue(scene, date = new Date(), foodTentParts = nul
     const avenueCenter = (MIDWAY_AVENUE.south + MIDWAY_AVENUE.north) / 2;
     box(scene, 0.18, 0.02, avenueLength, border, side * 4.35, 0.01, avenueCenter);
     box(scene, 0.045, 0.004, avenueLength, gold, side * 3.83, 0.022, avenueCenter);
+    const edge = box(
+      scene,
+      0.055, 0.008, avenueLength,
+      new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.4 }),
+      side * 4.08, 0.025, avenueCenter
+    );
+    edge.name = 'midwayGlowPathwayEdge';
+    edge.userData.stepFree = true;
   }
   for (let z = MIDWAY_AVENUE.north + 1.4; z < MIDWAY_AVENUE.south; z += 2.8) {
     box(scene, 8.55, 0.004, 0.035, joint, 0, 0.022, z);
@@ -405,6 +422,20 @@ export function createMidwayAvenue(scene, date = new Date(), foodTentParts = nul
     path.rotation.y = -Math.atan2(dz, dx);
     path.name = 'midwayRideConnection';
     path.userData.stepFree = true;
+    const edges = new THREE.Group();
+    edges.name = 'midwayGlowRideConnectionEdges';
+    edges.position.set((link.from.x + link.to.x) / 2, 0.025, (link.from.z + link.to.z) / 2);
+    edges.rotation.y = path.rotation.y;
+    edges.userData.stepFree = true;
+    for (const side of [-1, 1]) {
+      const edge = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.hypot(dx, dz), 0.008, 0.055),
+        new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.4 })
+      );
+      edge.position.z = side * (link.width / 2 - 0.08);
+      edges.add(edge);
+    }
+    scene.add(edges);
   }
 
   const shopLights = MIDWAY_SHOPS

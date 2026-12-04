@@ -1,4 +1,5 @@
 import { PARK_BRAND } from './park-brand.js';
+import { RIDES } from './activities.js';
 
 export const MIDWAY_AVENUE = { x: 0, north: -48, south: 33, width: 9 };
 export const MIDWAY_ACCESSIBILITY = {
@@ -79,7 +80,8 @@ export const ENTRANCE_FLOW = {
 };
 
 export const MIDWAY_LINKS = [
-  { from: { x: -4.5, z: -20 }, to: { x: -16, z: -20 }, width: 3.4 },
+  { from: { x: -4.5, z: -32 }, to: { x: RIDES.wheel.x, z: -32 }, width: 3.4 },
+  { from: { x: RIDES.wheel.x, z: -32 }, to: { x: RIDES.wheel.x, z: RIDES.wheel.z }, width: 3.4 },
   { from: { x: 4.5, z: -10 }, to: { x: 17, z: -10 }, width: 3.4 },
   { from: { x: 17, z: -10 }, to: { x: 22, z: -16 }, width: 3.4 }
 ];

@@ -12,3 +12,5 @@ export const PARK_BRAND_COLORS = Object.freeze([
   PARK_BRAND.maroon,
   PARK_BRAND.gold
 ]);
+
+export const PARK_GLOW_BLUE = '#9be8ff';

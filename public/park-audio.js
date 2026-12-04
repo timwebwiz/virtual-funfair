@@ -9,6 +9,7 @@ export function createParkAudio(context) {
   let announcementsEnabled = false;
   let musicTimer = null;
   let noteIndex = 0;
+  const dinosaurVoices = new Set();
 
   const playNote = (frequency, start, duration = 0.32, volume = 0.018) => {
     if (!context || context.state !== 'running') return;
@@ -36,6 +37,34 @@ export function createParkAudio(context) {
     const notes = emergency ? [587, 392, 587] : ride === 'wheel' ? [392, 494, 587] : [523, 659, 784];
     const start = context.currentTime + 0.04;
     notes.forEach((note, index) => playNote(note, start + index * 0.16, 0.2, 0.025));
+  };
+
+  const stopDinosaurCalls = () => {
+    for (const oscillator of dinosaurVoices) oscillator.stop(context.currentTime);
+    dinosaurVoices.clear();
+  };
+
+  const playDinosaurCall = (dinosaur, distance) => {
+    if (!effectsEnabled || !context || context.state !== 'running' ||
+        !Number.isFinite(distance) || distance < 0 || distance >= 35) return;
+    const start = context.currentTime + 0.02;
+    const volume = 0.025 * (1 - distance / 35);
+    for (const multiplier of [1, 1.53]) {
+      const oscillator = context.createOscillator(), gain = context.createGain();
+      const frequency = (dinosaur % 2 ? 105 : 135) * multiplier;
+      oscillator.type = 'sawtooth';
+      oscillator.frequency.setValueAtTime(frequency, start);
+      oscillator.frequency.exponentialRampToValueAtTime(frequency * 0.62, start + 0.85);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(volume, start + 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.9);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      dinosaurVoices.add(oscillator);
+      oscillator.onended = () => dinosaurVoices.delete(oscillator);
+      oscillator.start(start);
+      oscillator.stop(start + 0.92);
+    }
   };
 
   const setMusicEnabled = async value => {
@@ -69,6 +98,7 @@ export function createParkAudio(context) {
       playNote(784, context.currentTime + 0.04, 0.2, 0.02);
     } else {
       effectsEnabled = false;
+      stopDinosaurCalls();
     }
     return effectsEnabled;
   };
@@ -105,9 +135,11 @@ export function createParkAudio(context) {
     announceWelcome,
     announceRideChange,
     playRideCue,
+    playDinosaurCall,
     dispose() {
       musicEnabled = false;
       effectsEnabled = false;
+      stopDinosaurCalls();
       clearInterval(musicTimer);
       musicTimer = null;
     }

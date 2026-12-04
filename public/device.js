@@ -43,4 +43,19 @@ export class QualityGovernor {
     if (fps < 24 && this.level < 2) { this.level++; return this.level; }
     return null;
   }
+
+}
+
+export function applyParkQuality(renderer, scene, sun, quality, pixelRatio) {
+  renderer.setPixelRatio(quality >= 1 ? 1 : Math.min(pixelRatio, 2));
+  const shadowSize = quality >= 2 ? 1024 : quality >= 1 ? 2048 : 4096;
+  if (sun.shadow.mapSize.x !== shadowSize || sun.shadow.mapSize.y !== shadowSize) {
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
+    if (sun.shadow.map) {
+      sun.shadow.map.dispose();
+      sun.shadow.map = null;
+    }
+  }
+  sun.castShadow = true;
+  if (quality >= 2) scene.fog.far = 90;
 }

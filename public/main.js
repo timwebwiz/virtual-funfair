@@ -5,8 +5,9 @@ import { createVoice } from './voice.js';
 import { createEyeReflections } from './eye-reflections.js';
 import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat, effectiveMood, IDLE_EMOTE, balanceFor, stumbleRate, slopeSpeed, cognitiveLoad, focusState } from './playerstate.js';
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
-import { detectDevice, pollGamepad, QualityGovernor } from './device.js';
-import { Needs, FACILITIES, RIDES, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, scoreTiming } from './activities.js';
+import { detectDevice, pollGamepad, QualityGovernor, applyParkQuality } from './device.js';
+import { Needs, FACILITIES, RIDES, MEGASAURUS, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, scoreTiming, rideNameInSentence } from './activities.js';
+import { advanceMegasaurus, createMegasaurusCabin, createMegasaurusTheme } from './megasaurus.js';
 import { initArmband } from './armband.js';
 import { createNature } from './nature.js';
 import { createNatureEducation } from './nature-education.js';
@@ -17,7 +18,7 @@ import { createMidwayAvenue } from './midway-avenue.js';
 import { createParkEntryArea } from './park-entry.js';
 import { createParkEntrance } from './park-branding.js';
 import { localClockMinutes } from './park-hours.js';
-import { PARK_BRAND, PARK_BRAND_COLORS } from './park-brand.js';
+import { PARK_BRAND, PARK_BRAND_COLORS, PARK_GLOW_BLUE } from './park-brand.js';
 import { createParkAudio } from './park-audio.js';
 import { canJoinParade, createParkMascot, PARADE_JOIN_RANGE } from './park-mascot.js';
 import { createParkCameras, renderCameraView } from './park-cameras.js';
@@ -89,7 +90,7 @@ function start(name, models) {
       $('parkEffectsToggle').textContent = `🔔 Ride sound effects: ${enabled ? 'On' : 'Off'}`;
       $('parkEffectsToggle').setAttribute('aria-pressed', String(enabled));
       $('parkAudioStatus').textContent = enabled
-        ? 'Ride sound effects are on.'
+        ? 'Ride sound effects and nearby Megasaurus dinosaur calls are on.'
         : 'Ride sound effects are off.';
     } catch (error) {
       console.error('Unable to change park sound effects:', error);
@@ -130,7 +131,7 @@ function start(name, models) {
   scene.add(new THREE.HemisphereLight('#fff', '#556', 0.55));
   const sun = new THREE.DirectionalLight('#fff', 2.2);
   sun.position.set(30, 50, 20); sun.castShadow = true;
-  Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 1, far: 260 });
+  Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 1, far: 450 });
   sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
   scene.add(sun);
 
@@ -173,16 +174,23 @@ function start(name, models) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 8), new THREE.MeshStandardMaterial({ color: '#555' })); post.position.set(p.x - p.r, 1.1, p.z - p.r); scene.add(post);
   };
 
-  // Ferris wheel
+  // The Megasaurus
+  const megasaurusTheme = createMegasaurusTheme(scene, parkDetails, parkAudio.playDinosaurCall);
+  const wheelMount = new THREE.Group();
+  wheelMount.position.set(MEGASAURUS.x, MEGASAURUS.height, MEGASAURUS.z);
+  wheelMount.rotation.y = MEGASAURUS.yaw;
+  scene.add(wheelMount);
   const wheel = new THREE.Group();
+  wheelMount.add(wheel);
+  let wheelTargetAngle = null;
   if (parkDetails) addModelParts(wheel, parkDetails.wheel, [
     new THREE.MeshStandardMaterial({ color: '#b8c2c7', metalness: 0.6, roughness: 0.3 }),
     new THREE.MeshStandardMaterial({ color: '#f3d16b', metalness: 0.5, roughness: 0.35 })
   ], 'scriptedWheel');
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(10, 0.25, 12, 64), new THREE.MeshStandardMaterial({ color: PARK_BRAND.maroon, metalness: 0.5 }));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(10, 0.25, 12, 64), new THREE.MeshStandardMaterial({ color: PARK_BRAND.maroon, metalness: 0.35 }));
   wheel.add(ring);
   const cabins = [], cabinRestraints = [], wheelLights = [];
-  const wheelBulbMaterial = () => new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.7, roughness: 0.25 });
+  const wheelBulbMaterial = () => new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.1, roughness: 0.25 });
   for (let i = 0; i < 16; i++) {
     const a = i / 16 * Math.PI * 2;
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), wheelBulbMaterial());
@@ -192,35 +200,25 @@ function start(name, models) {
     const a = i / 12 * Math.PI * 2;
     const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 20), new THREE.MeshStandardMaterial({ color: '#ccc' }));
     spoke.rotation.z = a; wheel.add(spoke);
-    const cab = new THREE.Group();
-    const cabMaterial = new THREE.MeshStandardMaterial({ color: PARK_BRAND_COLORS[i % PARK_BRAND_COLORS.length], roughness: 0.65 });
-    const seatMaterial = new THREE.MeshStandardMaterial({ color: PARK_BRAND.cream, roughness: 0.9 });
-    const floorMaterial = new THREE.MeshStandardMaterial({ color: '#58616c', roughness: 1 });
-    const addCabPart = (geometry, material, x, y, z) => {
-      const part = new THREE.Mesh(geometry, material);
-      part.position.set(x, y, z); part.castShadow = true; part.receiveShadow = true; cab.add(part);
-    };
-    addCabPart(new THREE.BoxGeometry(1.6, 0.16, 1.5), floorMaterial, 0, -0.62, 0);
-    addCabPart(new THREE.BoxGeometry(1.15, 0.18, 0.72), seatMaterial, 0, -0.48, -0.16);
-    addCabPart(new THREE.BoxGeometry(1.15, 0.82, 0.14), cabMaterial, 0, -0.1, -0.62);
-    for (const x of [-0.73, 0.73]) addCabPart(new THREE.BoxGeometry(0.14, 0.72, 1.35), cabMaterial, x, -0.22, 0);
-    const restraint = new THREE.Group();
-    restraint.position.set(0, -0.36, 0.34);
-    const lapBar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.12), seatMaterial);
-    lapBar.position.z = 0.28; restraint.add(lapBar);
-    const lockIndicator = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), new THREE.MeshStandardMaterial({ color: '#ffb000', emissive: '#ffb000', emissiveIntensity: 0.6 }));
-    lockIndicator.position.set(0.62, 0, 0.28); restraint.add(lockIndicator);
-    restraint.userData.indicator = lockIndicator; restraint.rotation.x = -1.05; cab.add(restraint); cabinRestraints.push(restraint);
-    cab.position.set(Math.cos(a) * 10, Math.sin(a) * 10, 0); cab.castShadow = true; wheel.add(cab); cabins.push(cab);
+    const hangerLength = MEGASAURUS.cabinOffset - 1.15;
+    const hanger = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.09, hangerLength, 8),
+      new THREE.MeshStandardMaterial({ color: '#b8c2c7', metalness: 0.6, roughness: 0.3 })
+    );
+    hanger.rotation.x = Math.PI / 2;
+    hanger.position.set(Math.cos(a) * 10, Math.sin(a) * 10, hangerLength / 2);
+    wheel.add(hanger);
+    const { cabin: cab, restraint } = createMegasaurusCabin(parkDetails?.wheelCabin);
+    cabinRestraints.push(restraint);
+    cab.position.set(Math.cos(a) * 10, Math.sin(a) * 10, MEGASAURUS.cabinOffset); cab.castShadow = true; wheel.add(cab); cabins.push(cab);
   }
-  wheel.position.set(-16, 12, -30); scene.add(wheel);
   for (const s of [-1, 1]) {
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 26), new THREE.MeshStandardMaterial({ color: '#555' }));
-    leg.position.set(-16, 12, -30 + s * 2); leg.rotation.x = s * 0.15; leg.castShadow = true; scene.add(leg);
+    leg.position.set(0, 0, s * 2); leg.rotation.x = s * 0.15; leg.castShadow = true; wheelMount.add(leg);
   }
 
   const beacons = [-1, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), new THREE.MeshStandardMaterial({ color: '#ffb000', emissive: '#ffb000' })));
-  beacons[0].position.set(-16, 25, -30); beacons[1].position.set(22, 9.2, -26); beacons.forEach(b => { b.visible = false; scene.add(b); });
+  beacons[0].position.set(MEGASAURUS.x, 25, MEGASAURUS.z); beacons[1].position.set(22, 9.2, -26); beacons.forEach(b => { b.visible = false; scene.add(b); });
 
   // Carousel
   const carousel = new THREE.Group(), horseRestraints = [], carouselLights = [];
@@ -231,10 +229,17 @@ function start(name, models) {
   carousel.add(new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 0.4, 32), new THREE.MeshStandardMaterial({ color: PARK_BRAND.black, roughness: 1 })));
   const roof = new THREE.Mesh(new THREE.ConeGeometry(7, 3, 32), new THREE.MeshStandardMaterial({ color: PARK_BRAND.maroon }));
   roof.position.y = 6; carousel.add(roof);
+  const carouselGlow = new THREE.Mesh(
+    new THREE.TorusGeometry(6.5, 0.075, 8, 48),
+    new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.1 })
+  );
+  carouselGlow.rotation.x = Math.PI / 2;
+  carouselGlow.position.y = 5.2;
+  carouselGlow.name = 'carouselGlowTrim';
+  carousel.add(carouselGlow);
   for (let i = 0; i < 12; i++) {
     const a = i / 12 * Math.PI * 2;
-    const color = PARK_BRAND_COLORS[i % PARK_BRAND_COLORS.length];
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.7, roughness: 0.25 }));
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.1, roughness: 0.25 }));
     bulb.position.set(Math.cos(a) * 5.7, 4.65, Math.sin(a) * 5.7); carousel.add(bulb); carouselLights.push(bulb);
   }
   const horses = [];
@@ -273,6 +278,17 @@ function start(name, models) {
     const a = i / 6 * Math.PI * 2, r = 18;
     const b = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 3), new THREE.MeshStandardMaterial({ color: PARK_BRAND_COLORS[i % PARK_BRAND_COLORS.length] }));
     b.position.set(Math.cos(a) * r, 1.5, Math.sin(a) * r); b.lookAt(0, 1.5, 0); b.castShadow = true; scene.add(b);
+    const attractionGlow = new THREE.Group();
+    attractionGlow.name = 'attractionGlowTrim';
+    attractionGlow.position.copy(b.position);
+    attractionGlow.rotation.copy(b.rotation);
+    const glowMaterial = new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.2 });
+    for (const [width, depth, z] of [[4.08, 0.06, -1.5], [4.08, 0.06, 1.5], [0.06, 2.94, -2], [0.06, 2.94, 2]]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(width, 0.07, depth), glowMaterial);
+      strip.position.set(0, 1.48, z);
+      attractionGlow.add(strip);
+    }
+    scene.add(attractionGlow);
   }
 
   // ---------- Players ----------
@@ -413,8 +429,18 @@ function start(name, models) {
         post.position.set(x + side * 1.8, 0.53, z); post.castShadow = true; scene.add(post);
       }
     }
-    const entrance = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 0.5), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.15 }));
+    const glowMaterial = new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.4 });
+    const entrance = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 0.5), glowMaterial);
     entrance.position.set(x, 0.2, entranceZ); scene.add(entrance);
+    const pathEdges = new THREE.Group();
+    pathEdges.name = 'rideGlowPathwayEdges';
+    pathEdges.position.set(x, 0.18, entranceZ - depth / 2);
+    for (const side of [-1, 1]) {
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.035, depth), glowMaterial);
+      edge.position.x = side * 1.72;
+      pathEdges.add(edge);
+    }
+    scene.add(pathEdges);
   };
   buildRideApproach(RIDES.wheel.x, RIDES.wheel.z, 3, '#e63946');
   buildRideApproach(RIDES.carousel.x, RIDES.carousel.z, 2, '#e9b949');
@@ -435,7 +461,7 @@ function start(name, models) {
     const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 256;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#17233c'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = ride.themeColor || '#ffd23f'; ctx.lineWidth = 12; ctx.strokeRect(6, 6, 500, 244);
+    ctx.strokeStyle = PARK_GLOW_BLUE; ctx.lineWidth = 12; ctx.strokeRect(6, 6, 500, 244);
     ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = 'bold 34px system-ui';
     ctx.fillText(ride.label.toUpperCase(), 256, 42);
     ctx.font = '20px system-ui'; ctx.fillText(ride.theme, 256, 69);
@@ -454,7 +480,7 @@ function start(name, models) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.2, 8), postMaterial);
       post.position.set(x, 1.1, 0); post.castShadow = true; sign.add(post);
     }
-    const board = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.7, 0.18), new THREE.MeshStandardMaterial({ color: '#17233c' }));
+    const board = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.7, 0.18), new THREE.MeshStandardMaterial({ color: '#17233c', emissive: PARK_GLOW_BLUE, emissiveIntensity: 0.35 }));
     board.position.y = 2.1; board.castShadow = true; sign.add(board);
     const face = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.5), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
     face.position.set(0, 2.1, 0.1); sign.add(face);
@@ -701,9 +727,13 @@ function start(name, models) {
           parkAudio.announceRideChange(RIDES[key].label, phase);
         }
       }
-      if (m.angles) { wheel.rotation.z = m.angles[0]; carousel.rotation.y = m.angles[1]; }
+      if (m.angles) {
+        wheelTargetAngle = m.angles[0];
+        if (!previousRideOperations.wheel) wheel.rotation.z = wheelTargetAngle;
+        carousel.rotation.y = m.angles[1];
+      }
       $('cl').textContent = m.cl; {
-        const names = ['Wheel', 'Carousel'], keys = ['wheel', 'carousel'];
+        const names = [RIDES.wheel.label, RIDES.carousel.label], keys = ['wheel', 'carousel'];
         const closed = rideFault.map((v, i) => v ? names[i] + (v === 2 ? ' (MAJOR FAULT)' : ' (closed)') : null).filter(Boolean);
         const phases = { loading: 'Boarding', checking: 'Checks', running: 'Operating', unloading: 'Unloading', inspection: 'Inspection', drill: 'Safety drill', stopped: 'Stopped' };
         $('rd').textContent = closed.length ? 'Closed: ' + closed.join(', ') : keys.map((key, i) => {
@@ -718,11 +748,11 @@ function start(name, models) {
         if (stage !== rideHudStage) {
           rideHudStage = stage;
           $('hud').textContent = op.phase === 'loading'
-            ? `Boarding is open for the ${RIDES[riding].label}. You may leave before the two restraint checks begin.`
+            ? `Boarding is open for ${rideNameInSentence(RIDES[riding])}. You may leave before the two restraint checks begin.`
             : op.phase === 'checking'
               ? `Please remain seated. Operators are checking every occupied restraint (${op.checks?.length || 0}/2 complete).`
               : op.phase === 'running'
-                ? `Cycle ${op.cycle} on the ${RIDES[riding].label}. Remain seated; operators will assist at unloading.`
+                ? `Cycle ${op.cycle} on ${rideNameInSentence(RIDES[riding])}. Remain seated; operators will assist at unloading.`
                 : op.phase === 'unloading'
                   ? 'The cycle is complete. Operators are assisting riders to disembark.'
                   : 'Ride stopped. Staff are securing the ride and assisting guests.';
@@ -744,7 +774,7 @@ function start(name, models) {
       if (riding) {
         rideSeat = m.seat; rideHudStage = ''; activity = 'ride'; meEmote = null; armband.record(`Boarded ${RIDES[riding].label}`);
         if (m.accountTickets && Number.isSafeInteger(m.ticketsRemaining)) $('ticketBalance').textContent = `${m.ticketsRemaining} virtual tickets`;
-        $('hud').textContent = `Boarding is open for the ${RIDES[riding].label}. ${m.ticketCost} tickets spent; ${m.ticketsRemaining} remain. Two different operators will check restraints before dispatch.`;
+        $('hud').textContent = `Boarding is open for ${rideNameInSentence(RIDES[riding])}. ${m.ticketCost} tickets spent; ${m.ticketsRemaining} remain. Two different operators will check restraints before dispatch.`;
       }
       else { rideHudStage = ''; activity = ''; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
     }
@@ -778,7 +808,7 @@ function start(name, models) {
   $('rideEmergency').onclick = () => {
     const key = safetyRideKey;
     if (!key || ws.readyState !== 1) return;
-    if (window.confirm(`Stop the ${RIDES[key].label} and dispatch the simulated park response team?`)) ws.send(JSON.stringify({ t: 'ride-emergency', ride: key }));
+    if (window.confirm(`Stop ${rideNameInSentence(RIDES[key])} and dispatch the simulated park response team?`)) ws.send(JSON.stringify({ t: 'ride-emergency', ride: key }));
   };
   $('rideAssist').onclick = () => {
     if (safetyRideKey && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ride-assist', ride: safetyRideKey }));
@@ -845,7 +875,7 @@ function start(name, models) {
     if (action === 'wheel' || action === 'carousel') {
       const r = RIDES[action], fault = rideFault[action === 'wheel' ? 0 : 1];
       if (Math.hypot(me.position.x - r.x, me.position.z - r.z) > 3 || fault || ws.readyState !== 1) {
-        $('hud').textContent = `Approach the open ${r.label} entrance to ride.`; return;
+        $('hud').textContent = `Approach ${rideNameInSentence(r)} when its entrance is open to ride.`; return;
       }
       cancelActivity(); ws.send(JSON.stringify({ t: 'ride', ride: action })); return;
     }
@@ -1001,7 +1031,7 @@ function start(name, models) {
   cv.addEventListener('wheel', e => { camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.01, 4, 16); });
   let load = 0, focus = 'focused', speedNow = 0, slopeNow = 0, mudNow = false, stab = 1, lite = 0, camBase = 0;
   const gov = new QualityGovernor(dev.lowEnd ? 1 : 0), sendEvery = dev.slowNet ? 0.15 : 0.05;
-  const applyQuality = q => { renderer.setPixelRatio(q >= 1 ? 1 : Math.min(devicePixelRatio, 2)); sun.castShadow = q < 1; if (q >= 2) scene.fog.far = 90; lite = q; };
+  const applyQuality = q => { applyParkQuality(renderer, scene, sun, q, devicePixelRatio); lite = q; };
   if (dev.lowEnd) applyQuality(1);
 
   // ---------- Loop ----------
@@ -1090,6 +1120,7 @@ function start(name, models) {
     });
     if (pushing && now - lastCrateSent > 100 && ws.readyState === 1) { lastCrateSent = now; crates.forEach(m => { if (m.userData.dirty) { m.userData.dirty = false; ws.send(JSON.stringify({ t: 'crate', id: m.userData.id, x: m.userData.x, z: m.userData.z })); } }); }
 
+    wheelTargetAngle = advanceMegasaurus(wheel, cabins, wheelTargetAngle, rideOperations.wheel?.phase === 'running', dt, parkDetails?.cabinMotion);
     if (riding) {
       const seat = riding === 'wheel' ? cabins[rideSeat] : horses[rideSeat];
       seat.getWorldPosition(me.position);
@@ -1099,6 +1130,7 @@ function start(name, models) {
     const floorY = heightAt(me.position.x, me.position.z) + (meDown ? 0.25 : 0);
     if (!riding && activity !== 'climb') { vy -= 18 * dt; me.position.y = Math.max(floorY, me.position.y + vy * dt); if (me.position.y === floorY) vy = 0; }
     nature.update(t, me.position, dev.reduceMotion);
+    megasaurusTheme.update(t, me.position, dev.reduceMotion);
     midwayAvenue.update(t, me.position);
     parkEntry.update(t, me.position);
     mascot.update(t, dev.reduceMotion);
@@ -1195,8 +1227,6 @@ function start(name, models) {
     scene.background.lerp(target, 0.02); scene.fog.color.copy(scene.background);
     rain.visible = weather === 'rain' && lite < 2;
     if (rain.visible) { rain.position.set(me.position.x, 0, me.position.z); const p = rain.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) - dt * 18; if (y < 0) y = 30; p.setY(i, y); } p.needsUpdate = true; }
-    if (rideOperations.wheel?.phase === 'running') wheel.rotation.z += dt * 0.15;
-    cabins.forEach(c => c.rotation.z = -wheel.rotation.z);
     if (rideOperations.carousel?.phase === 'running') { carousel.rotation.y += dt * 0.5; horses.forEach((h, i) => h.position.y = 1.6 + Math.sin(t * 2 + i) * 0.4); }
     const animateRestraints = (bars, operation, openAngle) => {
       const phase = operation?.phase || 'loading', occupied = new Set(operation?.seats || []), locked = new Set(operation?.lockedSeats || []);
@@ -1210,8 +1240,8 @@ function start(name, models) {
     };
     animateRestraints(cabinRestraints, rideOperations.wheel, -1.05);
     animateRestraints(horseRestraints, rideOperations.carousel, -0.85);
-    wheelLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 0.35 + (rideOperations.wheel?.phase === 'running' ? (Math.sin(t * 5 + i) > 0 ? 1.8 : 0.35) : 0.45); });
-    carouselLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 0.35 + (rideOperations.carousel?.phase === 'running' ? (Math.sin(t * 7 + i) > 0 ? 1.8 : 0.35) : 0.45); });
+    wheelLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 1.1 + (rideOperations.wheel?.phase === 'running' && Math.sin(t * 5 + i) > 0 ? 0.7 : 0); });
+    carouselLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 1.1 + (rideOperations.carousel?.phase === 'running' && Math.sin(t * 7 + i) > 0 ? 0.7 : 0); });
     updateRideSafetyControls();
     [[beacons[0], rideFault[0]], [beacons[1], rideFault[1]]].forEach(([b, v]) => { b.visible = !!v; if (v) { b.material.color.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissive.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissiveIntensity = Math.sin(t * 8) > 0 ? 3 : 0.3; } });
     camera.position.lerp(new THREE.Vector3(me.position.x + Math.sin(camYaw) * camDist, me.position.y + 4.5 * camDist / 8 + 0.5, me.position.z + Math.cos(camYaw) * camDist), 0.15);

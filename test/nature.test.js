@@ -9,6 +9,8 @@ import { blockedPoint, isBlocked } from '../nav.js';
 import { readFile } from 'node:fs/promises';
 import createRuntime from '../public/angelscript-runtime.mjs';
 import { buildWildlifeModels, buildParkDetails } from '../public/wildlife-models.js';
+import { MEGASAURUS, RIDE_PERIMETERS } from '../public/activities.js';
+import { advanceMegasaurus, cabinCounterRotation, createMegasaurusCabin, createMegasaurusTheme } from '../public/megasaurus.js';
 import { addModelParts } from '../public/model-parts.js';
 import { buildAvatar, animateAvatar } from '../public/avatar.js';
 
@@ -27,7 +29,7 @@ test('grass is abundant, only on open lawn, and the park has no separate nature 
   assert.ok(GRASS_PATCHES.length > 2000);
   assert.ok(GRASS_PATCHES.every(p => isGrassy(p.x, p.z)));
   assert.equal(isGrassy(0, 0), false);
-  assert.equal(isGrassy(-16, -30), false);
+  assert.equal(isGrassy(MEGASAURUS.x, MEGASAURUS.z), false);
   assert.equal(isGrassy(POND.x, POND.z), false);
   assert.ok(TREES.length > 30);
   assert.ok(HABITATS.length >= 3);
@@ -151,6 +153,63 @@ test('AngelScript details attach to nature, avatar rigs and rotating rides', asy
   const runtime = await createRuntime({ wasmBinary: wasm });
   const details = buildParkDetails(runtime, script);
   for (const kind of ['grass', 'tree', 'water', 'avatar', 'wheel', 'carousel', 'entrance']) assert.ok(details[kind].length > 0);
+  assert.ok(details.prehistoricLandscape.length > 20);
+  assert.deepEqual([...new Set(details.dinosaur.map(part => part[0]))].sort(), [0, 1, 2, 3]);
+  assert.ok(details.dinosaur.length > 30);
+  const themedScene = new THREE.Scene(), calls = [];
+  const theme = createMegasaurusTheme(themedScene, details, (index, distance) => calls.push({ index, distance }));
+  assert.equal(theme.dinosaurs.length, 2);
+  assert.equal(themedScene.getObjectsByProperty('name', 'prehistoricLandscape').length, 2);
+  const perimeter = RIDE_PERIMETERS.find(p => p.ride === 'wheel');
+  themedScene.updateMatrixWorld(true);
+  for (const display of themedScene.children) {
+    const bounds = new THREE.Box3().setFromObject(display);
+    assert.ok(bounds.min.x > perimeter.x - perimeter.halfWidth && bounds.max.x < perimeter.x + perimeter.halfWidth);
+    assert.ok(bounds.min.z > perimeter.z - perimeter.halfDepth && bounds.max.z < perimeter.z + perimeter.halfDepth);
+  }
+  const dinosaur = theme.dinosaurs[0], listener = dinosaur.root.position;
+  for (const [group, pivot] of [dinosaur.root, dinosaur.head, dinosaur.jaw, dinosaur.tail].entries()) {
+    assert.equal(pivot.getObjectByName(`dinosaurPart${group}`).children.length, details.dinosaur.filter(part => part[0] === group).length);
+  }
+  theme.update(0, listener);
+  theme.update(2, listener);
+  assert.notEqual(dinosaur.head.rotation.y, 0);
+  assert.ok(dinosaur.jaw.rotation.x > 0);
+  assert.notEqual(dinosaur.tail.rotation.y, 0);
+  assert.deepEqual(calls, [{ index: 0, distance: 0 }]);
+  theme.update(3, listener);
+  assert.equal(calls.length, 1);
+  theme.update(4, listener, true);
+  assert.equal(dinosaur.head.rotation.y, 0);
+  assert.equal(dinosaur.jaw.rotation.x, 0);
+  assert.equal(dinosaur.tail.rotation.y, 0);
+  const fallbackScene = new THREE.Scene();
+  const fallbackTheme = createMegasaurusTheme(fallbackScene, null);
+  fallbackTheme.update(2, listener);
+  assert.ok(fallbackTheme.dinosaurs[0].jaw.children.length > 0);
+  assert.ok(fallbackScene.getObjectByName('prehistoricLandscape').children.length > 0);
+  assert.ok(details.grass.length >= 17);
+  assert.ok(details.grass.some(([, , , , , sx]) => sx >= 0.057));
+  const { cabin } = createMegasaurusCabin(details.wheelCabin);
+  const shell = cabin.getObjectByName('megasaurusPanoramicShell');
+  assert.ok(shell && shell.geometry.type === 'CapsuleGeometry' && shell.material.transparent);
+  const mount = new THREE.Group(), wheelRoot = new THREE.Group();
+  mount.rotation.y = MEGASAURUS.yaw;
+  mount.add(wheelRoot); wheelRoot.add(cabin);
+  for (const angle of [0, 0.3, Math.PI / 2, Math.PI, 2 * Math.PI - 0.01, 2 * Math.PI + 0.01]) {
+    wheelRoot.rotation.z = angle;
+    cabin.rotation.z = cabinCounterRotation(angle, details.cabinMotion);
+    mount.updateMatrixWorld(true);
+    const up = new THREE.Vector3(0, 1, 0).transformDirection(cabin.matrixWorld);
+    assert.ok(up.distanceTo(new THREE.Vector3(0, 1, 0)) < 0.00001);
+  }
+  wheelRoot.rotation.z = 0;
+  const target = advanceMegasaurus(wheelRoot, [cabin], 0, true, 0.1, details.cabinMotion);
+  assert.ok(wheelRoot.rotation.z > 0);
+  assert.ok(Math.abs(cabin.rotation.z + wheelRoot.rotation.z) < 0.00001);
+  const stoppedAngle = wheelRoot.rotation.z;
+  advanceMegasaurus(wheelRoot, [cabin], target, false, 0.1, details.cabinMotion);
+  assert.ok(Math.abs(wheelRoot.rotation.z - stoppedAngle) < 0.001);
   assert.ok(details.entrance.length > 30);
   assert.ok(details.mascot.body.length > 10 && details.mascot.wing.length === 5);
   assert.throws(() => buildParkDetails(runtime, 'void build(int kind) { part(0, 5, 0, 0, 0, 1, 1, 1, 0); }'), /invalid model part/);
@@ -161,6 +220,8 @@ test('AngelScript details attach to nature, avatar rigs and rotating rides', asy
     const grass = scene.getObjectsByProperty('name', 'scriptedGrass');
     assert.equal(grass.length, 3);
     assert.ok(grass.every(mesh => mesh.isInstancedMesh && mesh.count > 0));
+    assert.ok(grass.every(mesh => mesh.receiveShadow));
+    assert.equal(grass.reduce((total, mesh) => total + mesh.count, 0), GRASS_PATCHES.length * details.grass.length);
     assert.equal(scene.getObjectsByProperty('name', 'scriptedTree').length, TREES.length);
     const ripples = scene.getObjectByName('scriptedWater');
     nature.update(0, { x: 0, z: 0 });
@@ -206,4 +267,26 @@ test('sun, moon phases and night amount follow the clock and calendar', async ()
   assert.equal(moonPhaseName(moonPhase(newMoon + 22.1 * 86400000)), 'Last quarter');
   // A full moon rises as the sun sets, so it is high at midnight.
   assert.ok(bodyDirection(0, 0.5).y > 0.9);
+});
+
+test('sun and moon shadow frustums cover the park from ground to ride height', async () => {
+  const { bodyDirection, shadowLightPosition } = await import('../public/sky.js');
+  const light = new THREE.DirectionalLight();
+  Object.assign(light.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 1, far: 450 });
+  light.shadow.camera.updateProjectionMatrix();
+  for (const [clock, phase] of [[360, 0], [720, 0], [1080, 0], [0, 0.5], [0, 0]]) {
+    light.position.copy(shadowLightPosition(bodyDirection(clock, phase)));
+    light.updateMatrixWorld(true);
+    light.target.updateMatrixWorld(true);
+    light.shadow.updateMatrices(light);
+    const camera = light.shadow.camera;
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    );
+    for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 8) {
+      for (const y of [0, 30]) {
+        assert.ok(frustum.containsPoint(new THREE.Vector3(80 * Math.cos(angle), y, 80 * Math.sin(angle))), `shadow coverage at ${clock}, phase ${phase}`);
+      }
+    }
+  }
 });

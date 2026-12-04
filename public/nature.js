@@ -85,7 +85,7 @@ export function createNature(scene, models = null, details = null) {
     const own = blades.filter(p => p[1] === color);
     if (!own.length) return;
     const mesh = new THREE.InstancedMesh(geometry, mat, GRASS_PATCHES.length * own.length);
-    mesh.name = 'scriptedGrass'; mesh.frustumCulled = false;
+    mesh.name = 'scriptedGrass'; mesh.frustumCulled = false; mesh.receiveShadow = true;
     let index = 0;
     GRASS_PATCHES.forEach((patch, i) => {
       const scale = 0.8 + (i % 5) * 0.18;

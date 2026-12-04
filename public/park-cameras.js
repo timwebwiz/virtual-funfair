@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isPrivateArea, SECURITY_CAMERAS, SECURITY_DRONE_ROUTE } from './security-layout.js';
+import { RIDES } from './activities.js';
 
 function cameraProp(parent, name, x, y, z) {
   const body = new THREE.Mesh(
@@ -48,9 +49,9 @@ export function createParkCameras(scene, cabins, horses, aspect = 1) {
     views.push({ id: point.id, label: point.label, camera });
   }
 
-  for (const [ride, seats, offsets] of [
-    ['Ferris wheel', cabins, { forward: [[0, 0.85, -0.25], [0, 0.85, 8]], passenger: [[0, 1, 1.8], [0, 0.4, 0]] }],
-    ['Carousel', horses, { forward: [[0, 2.2, 0.15], [0, 2.2, 8]], passenger: [[0, 2, 2], [0, 1.3, 0]] }]
+  for (const [ride, label, seats, offsets] of [
+    ['wheel', RIDES.wheel.label, cabins, { forward: [[0, 0.5, -0.1], [0, 0.5, 8]], passenger: [[0, 0.5, 1.15], [0, 0, 0]] }],
+    ['carousel', RIDES.carousel.label, horses, { forward: [[0, 2.2, 0.15], [0, 2.2, 8]], passenger: [[0, 2, 2], [0, 1.3, 0]] }]
   ]) {
     for (const seat of seats) {
       for (const [direction, [position, target]] of Object.entries(offsets)) {
@@ -60,8 +61,8 @@ export function createParkCameras(scene, cabins, horses, aspect = 1) {
     }
     for (const [direction, [position, target]] of Object.entries(offsets)) {
       views.push({
-        id: `${ride === 'Ferris wheel' ? 'wheel' : 'carousel'}-${direction}`,
-        label: `${ride} – ${direction === 'forward' ? 'forward-facing' : 'passenger-facing'}`,
+        id: `${ride}-${direction}`,
+        label: `${label} – ${direction === 'forward' ? 'forward-facing' : 'passenger-facing'}`,
         camera: viewCamera(seats[0], position, target, aspect)
       });
     }

@@ -120,6 +120,27 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
   const q = sql => db.prepare(sql);
   const rates = new Map();
   const parkTickets = new Map();
+  const userLocks = new Map();
+  async function withUserLock(userId, action) {
+    const previous = userLocks.get(userId) || Promise.resolve();
+    let release;
+    const current = new Promise(resolve => { release = resolve; });
+    userLocks.set(userId, current);
+    await previous;
+    try { return await action(); }
+    finally { release(); if (userLocks.get(userId) === current) userLocks.delete(userId); }
+  }
+  async function closeOpenCheckouts(userId) {
+    const sessions = q('SELECT id FROM checkout_sessions WHERE user_id=?').all(userId);
+    if (!sessions.length) return;
+    if (!stripe?.checkout?.sessions?.retrieve || !stripe?.checkout?.sessions?.expire) throw new Error('Unable to verify outstanding checkouts. Try again later.');
+    for (const { id } of sessions) {
+      const session = await stripe.checkout.sessions.retrieve(id);
+      if (session.status === 'open') await stripe.checkout.sessions.expire(id);
+      else if (session.status === 'complete' && session.payment_status !== 'paid') throw new Error('A checkout payment is still processing. Try again after it completes.');
+      else if (!['complete', 'expired'].includes(session.status)) throw new Error('Unable to verify outstanding checkouts. Try again later.');
+    }
+  }
   const configuredProviders = Object.keys(OAUTH_PROVIDERS).filter(provider => {
     const config = oauthConfig[provider];
     return typeof config?.clientId === 'string' && config.clientId && typeof config.clientSecret === 'string' && config.clientSecret;
@@ -373,6 +394,8 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       const profile = await providerProfile(provider, code, attempt.verifier);
       const existing = q('SELECT user_id FROM oauth_identities WHERE provider=? AND subject=?').get(provider, profile.subject);
       if (attempt.user_id !== null) {
+        const current = auth(req);
+        if (!current || current.id !== attempt.user_id) { oauthRedirect(res, 'login-required', clearCookie); return true; }
         if (existing && existing.user_id !== attempt.user_id) { oauthRedirect(res, 'provider-in-use', clearCookie); return true; }
         q('INSERT OR IGNORE INTO oauth_identities VALUES (?, ?, ?, ?)').run(provider, profile.subject, attempt.user_id, profile.displayName);
         oauthRedirect(res, existing ? 'already-linked' : 'linked', clearCookie);
@@ -463,7 +486,8 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
           const user = q('SELECT * FROM users WHERE email=?').get(email);
           const digest = await scrypt(password, user?.salt || '00000000000000000000000000000000', 64);
           const expected = Buffer.from(user?.password_hash || '0'.repeat(128), 'hex');
-          if (!timingSafeEqual(digest, expected) || !user) reply(res, 401, { error: 'Invalid email or password' }); else newSession(user, res);
+          const current = user && q('SELECT salt,password_hash FROM users WHERE id=? AND email=?').get(user.id, email);
+          if (!timingSafeEqual(digest, expected) || !current || current.salt !== user.salt || current.password_hash !== user.password_hash) reply(res, 401, { error: 'Invalid email or password' }); else newSession(user, res);
         }
         return true;
       }
@@ -482,9 +506,38 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
         ensureStarterPasses(user.id);
         reply(res, 200, { ...accountInfo(user), balance: balance(user.id), ticketBalance: ticketBalance(user.id), dailyRewards: dailyRewardSummary(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
       }
+      if (route === '/api/account/delete' && req.method === 'POST') {
+        let body;
+        try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
+        if (body.confirmation !== 'DELETE') { reply(res, 400, { error: 'Enter DELETE to confirm.' }); return true; }
+        await withUserLock(user.id, async () => {
+          if (auth(req)?.id !== user.id) { reply(res, 401, { error: 'Session expired. Sign in again.' }); return; }
+          try { await closeOpenCheckouts(user.id); }
+          catch (error) { console.error('Unable to close outstanding checkouts:', error); reply(res, 503, { error: 'Unable to close or verify outstanding checkouts. Try again later.' }); return; }
+          if (auth(req)?.id !== user.id) { reply(res, 401, { error: 'Session expired. Sign in again.' }); return; }
+          db.exec('BEGIN IMMEDIATE');
+          try {
+            for (const table of ['sessions', 'oauth_identities', 'oauth_states', 'armband_states', 'wallet_credits', 'wallet_debits', 'daily_attraction_visits', 'pass_starter_grants', 'park_passes', 'user_park_area']) {
+              q(`DELETE FROM ${table} WHERE user_id=?`).run(user.id);
+            }
+            if (q("SELECT 1 FROM sqlite_master WHERE type='table' AND name='moderation_actions'").get()) {
+              q("UPDATE moderation_actions SET reason='[redacted after account deletion]' WHERE user_id=?").run(user.id);
+              q("UPDATE moderation_reports SET subject_name=NULL,description='[redacted after account deletion]' WHERE reporter_id=? OR subject_id=?").run(user.id, user.id);
+            }
+            q('UPDATE users SET email=?,salt=?,password_hash=? WHERE id=?').run(`deleted-${randomBytes(32).toString('hex')}@deleted.invalid`, randomBytes(16).toString('hex'), randomBytes(64).toString('hex'), user.id);
+            db.exec('COMMIT');
+          } catch (error) { db.exec('ROLLBACK'); throw error; }
+          for (const [key, ticket] of parkTickets) if (ticket.userId === user.id) parkTickets.delete(key);
+          reply(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+        });
+        return true;
+      }
       if (route === '/api/wallet/exchange' && req.method === 'POST') {
         let body;
         try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (auth(req)?.id !== user.id) { reply(res, 401, { error: 'Session expired. Sign in again.' }); return true; }
         if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
         if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
         if (!Number.isSafeInteger(body.tickets) || body.tickets < 1 || !Number.isSafeInteger(body.tickets * 20)) {
@@ -508,6 +561,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       if (route === '/api/passes/purchase' && req.method === 'POST') {
         let body;
         try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (auth(req)?.id !== user.id) { reply(res, 401, { error: 'Session expired. Sign in again.' }); return true; }
         if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
         if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
         ensureStarterPasses(user.id);
@@ -533,6 +587,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       if (route === '/api/passes/travel' && req.method === 'POST') {
         let body;
         try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (auth(req)?.id !== user.id) { reply(res, 401, { error: 'Session expired. Sign in again.' }); return true; }
         if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
         if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
         ensureStarterPasses(user.id);
@@ -547,6 +602,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       if (route === '/api/state' && req.method === 'PUT') {
         let body, cleaned;
         try { body = JSON.parse((await readBody(req)).toString()); cleaned = cleanState(body.state); if (!Number.isSafeInteger(body.revision) || body.revision < 0) throw new Error(); } catch { reply(res, 400, { error: 'Invalid state' }); return true; }
+        if (auth(req)?.id !== user.id) { reply(res, 401, { error: 'Session expired. Sign in again.' }); return true; }
         if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
         const current = stateFor(user.id);
         if (current.revision !== body.revision) { reply(res, 409, { error: 'State changed on another device', ...current }); return true; }
@@ -561,15 +617,19 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
         if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
         const sku = body.sku === undefined ? 'tokens_200_usd_500' : body.sku;
         if (typeof sku !== 'string' || !Object.hasOwn(PRODUCTS, sku)) { reply(res, 400, { error: 'Unknown product' }); return true; }
-        const product = PRODUCTS[sku];
-        const session = await stripe.checkout.sessions.create({ mode: 'payment', line_items: [{ price_data: { currency: 'usd', unit_amount: product.amount, product_data: { name: product.name } }, quantity: 1 }], metadata: { sku, user_id: String(user.id) }, success_url: `${origin.origin}/?checkout=return`, cancel_url: `${origin.origin}/?checkout=cancelled` });
-        db.exec('BEGIN IMMEDIATE');
-        try {
-          q('INSERT INTO checkout_sessions VALUES (?,?)').run(session.id, user.id);
-          q('INSERT INTO checkout_products VALUES (?,?)').run(session.id, sku);
-          db.exec('COMMIT');
-        } catch (e) { db.exec('ROLLBACK'); throw e; }
-        reply(res, 200, { url: session.url }); return true;
+        await withUserLock(user.id, async () => {
+          if (auth(req)?.id !== user.id) { reply(res, 401, { error: 'Session expired. Sign in again.' }); return; }
+          const product = PRODUCTS[sku];
+          const session = await stripe.checkout.sessions.create({ mode: 'payment', line_items: [{ price_data: { currency: 'usd', unit_amount: product.amount, product_data: { name: product.name } }, quantity: 1 }], metadata: { sku, user_id: String(user.id) }, success_url: `${origin.origin}/?checkout=return`, cancel_url: `${origin.origin}/?checkout=cancelled` });
+          db.exec('BEGIN IMMEDIATE');
+          try {
+            q('INSERT INTO checkout_sessions VALUES (?,?)').run(session.id, user.id);
+            q('INSERT INTO checkout_products VALUES (?,?)').run(session.id, sku);
+            db.exec('COMMIT');
+          } catch (e) { db.exec('ROLLBACK'); throw e; }
+          reply(res, 200, { url: session.url });
+        });
+        return true;
       }
       reply(res, 404, { error: 'Not found' }); return true;
     } catch { if (!res.headersSent) reply(res, 500, { error: 'Request failed' }); else res.end(); return true; }

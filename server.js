@@ -116,17 +116,25 @@ wss.on('connection', (ws, req) => {
   ws.id = id;
   ws.on('message', (raw, isBinary) => {
     if (isBinary) {
-      if (!players.has(id) || !ws.voice || raw.length !== 3200) return;
+      const player = players.get(id);
+      if (!player || player.userId && !accounts.sessionIsValid(player.sessionKey, player.userId) || !ws.voice || raw.length !== 3200) return;
       const now = Date.now();
       ws.voiceTokens = Math.min(15, (ws.voiceTokens ?? 15) + (now - (ws.voiceTokenAt || now)) * 0.015);
       ws.voiceTokenAt = now;
       if (ws.voiceTokens < 1) return;
       ws.voiceTokens--;
       const packet = Buffer.allocUnsafe(3204); packet.writeUInt32LE(id, 0); raw.copy(packet, 4);
-      for (const peer of wss.clients) if (peer !== ws && peer.voice && peer.readyState === 1 && peer.bufferedAmount < 64000) peer.send(packet, { binary: true });
+      for (const peer of wss.clients) {
+        const receiver = players.get(peer.id);
+        if (peer !== ws && receiver && (!receiver.userId || accounts.sessionIsValid(receiver.sessionKey, receiver.userId)) && peer.voice && peer.readyState === 1 && peer.bufferedAmount < 64000) peer.send(packet, { binary: true });
+      }
       return;
     }
     let m; try { m = JSON.parse(raw); } catch { return; }
+    const currentPlayer = players.get(id);
+    if (currentPlayer?.userId && m.t !== 'account-logout' && !accounts.sessionIsValid(currentPlayer.sessionKey, currentPlayer.userId)) {
+      send(ws, { t: 'moderation', text: 'Account session ended. Refresh to reconnect.' }); ws.close(1008, 'Account session ended'); return;
+    }
     if (m.t === 'join') {
       if (players.has(id)) return;
       const userId = accounts.userIdFromRequest(req);
@@ -340,7 +348,12 @@ setInterval(() => {
 
 setInterval(() => {
   for (const p of players.values()) {
-    if (p.userId && !enforceRestriction(p.ws, p.userId)) notifyWarning(p);
+    if (p.userId && !accounts.sessionIsValid(p.sessionKey, p.userId)) {
+      send(p.ws, { t: 'moderation', text: 'Account session ended. Refresh to reconnect.' });
+      p.ws.close(1008, 'Account session ended');
+    } else {
+      if (p.userId && !enforceRestriction(p.ws, p.userId)) notifyWarning(p);
+    }
   }
 }, 1000);
 

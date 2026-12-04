@@ -913,7 +913,7 @@ function start(name, models) {
   chat.onkeydown = e => { if (e.key === 'Enter' && chat.value) { const cm = moodFromChat(chat.value); if (cm) { chatMood = cm; chatMoodUntil = performance.now() + 8000; } ws.send(JSON.stringify({ t: 'chat', text: chat.value })); $('hud').textContent = `${name}: ${chat.value}`; chat.value = ''; chat.blur(); } };
   const armband = initArmband({
     onAccountChange: signedIn => syncParkAccount(signedIn, signedIn),
-    getState: () => ({ position: me.position, needs, interest: avatar.interest, mood: avatar.mood, faults: rideFault, weather, xp, connected: ws.readyState === 1 && parkSnapshot, players: [...others.values()].map(g => g.userData.name) }),
+    getState: () => ({ position: me.position, name, avatar, activity, needs, interest: avatar.interest, mood: avatar.mood, faults: rideFault, weather, xp, connected: ws.readyState === 1 && parkSnapshot, players: [...others.values()].map(g => g.userData.name) }),
     support: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; callMaint(); return 'In-game maintenance requested; this is only a simulation.'; },
     emergency: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; if (meDown) return 'Your avatar is already down.'; critical(); return 'Simulated emergency triggered for your avatar; no real responders are contacted.'; },
     setMood: mood => {
@@ -937,6 +937,7 @@ function start(name, models) {
       ws.send(JSON.stringify({ t: 'area', area }));
       return true;
     },
+    customize: openCustom,
     chat: () => chat.focus(),
     onOpen: () => { Object.keys(keys).forEach(key => keys[key] = false); joy.x = joy.y = 0; }
   });

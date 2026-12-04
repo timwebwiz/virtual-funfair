@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pollGamepad } from '../public/device.js';
+import { applyParkQuality, pollGamepad } from '../public/device.js';
 
 test('standard Xbox and PlayStation gamepads provide movement and edge-triggered actions', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -10,6 +10,7 @@ test('standard Xbox and PlayStation gamepads provide movement and edge-triggered
     id, index, connected: true, mapping: 'standard', axes: [0.1, -0.8, 0.6],
     buttons: Array.from({ length: 8 }, (_, i) => ({ pressed: i === 0 || i === 7 }))
   });
+
   try {
     pads = [makePad('Xbox', 0)];
     assert.deepEqual(pollGamepad(), { x: 0, y: -0.8, cam: 0.6, sprint: true, jump: true, grab: false, wave: false, emotes: false });
@@ -30,4 +31,26 @@ test('standard Xbox and PlayStation gamepads provide movement and edge-triggered
     if (original) Object.defineProperty(globalThis, 'navigator', original);
     else delete globalThis.navigator;
   }
+});
+
+test('reduced quality keeps park shadows while lowering shadow-map resolution', () => {
+  const renderer = { setPixelRatio(value) { this.pixelRatio = value; } };
+  const scene = { fog: { far: 120 } };
+  let disposed = 0;
+  const sun = {
+    castShadow: true,
+    shadow: { mapSize: { x: 4096, y: 4096, set(x, y) { this.x = x; this.y = y; } }, map: { dispose() { disposed++; } } }
+  };
+  applyParkQuality(renderer, scene, sun, 1, 2);
+  assert.equal(sun.castShadow, true);
+  assert.equal(sun.shadow.mapSize.x, 2048);
+  assert.equal(disposed, 1);
+  assert.equal(sun.shadow.map, null);
+  sun.shadow.map = { dispose() { disposed++; } };
+  applyParkQuality(renderer, scene, sun, 2, 2);
+  assert.equal(sun.castShadow, true);
+  assert.equal(sun.shadow.mapSize.x, 1024);
+  assert.equal(disposed, 2);
+  assert.equal(renderer.pixelRatio, 1);
+  assert.equal(scene.fog.far, 90);
 });

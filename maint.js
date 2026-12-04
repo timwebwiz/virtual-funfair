@@ -1,5 +1,6 @@
 // Maintenance crew: cleaners and technicians. Mixed into World.prototype (see npc.js).
 import { DEPOT, front } from './nav.js';
+import { RIDES } from './public/activities.js';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -9,7 +10,7 @@ const MAX_LITTER = 60;
 const PRIORITY = { rideMajor: 4, rideMinor: 3, call: 3, spill: 3, litter: 1 };
 
 export const RIDE_DEFS = {
-  wheel: { name: 'ferris wheel', x: -16, z: -22, cycleSeconds: 42, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
+  wheel: { name: 'Megasaurus', x: RIDES.wheel.x, z: RIDES.wheel.z, cycleSeconds: 42, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
   carousel: { name: 'carousel', x: 22, z: -18, cycleSeconds: 14, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 }
 };
 

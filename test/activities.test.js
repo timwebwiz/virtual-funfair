@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Needs, FACILITIES, RIDES, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, scoreTiming } from '../public/activities.js';
+import { Needs, FACILITIES, RIDES, MEGASAURUS, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, scoreTiming, withinMegasaurusRide } from '../public/activities.js';
 import { Vitals } from '../public/playerstate.js';
 import { buildAvatar, animateAvatar } from '../public/avatar.js';
 import { World } from '../npc.js';
@@ -61,13 +61,17 @@ test('climbing frame has accessible bounds and there is no pool', () => {
 });
 
 test('ride barricades block service areas while keeping boarding gates open', () => {
-  assert.equal(isBlocked(-28, -30), true);
+  assert.equal(isBlocked(MEGASAURUS.x - 11, MEGASAURUS.z), true);
   assert.equal(isBlocked(22 - 8.5, -26), true);
   assert.equal(isBlocked(RIDES.wheel.x, RIDES.wheel.z), false);
   assert.equal(isBlocked(RIDES.carousel.x, RIDES.carousel.z), false);
-  assert.equal(inRidePerimeter({ x: -16, z: -26 }), true);
+  assert.equal(inRidePerimeter(MEGASAURUS), true);
   assert.equal(nearRideEntrance(RIDES.wheel), true);
-  assert.equal(nearRideEntrance({ x: -16, z: -26 }), false);
+  assert.equal(nearRideEntrance(MEGASAURUS), false);
+  assert.equal(withinMegasaurusRide(MEGASAURUS.x + 7, MEGASAURUS.z - 7), true);
+  assert.equal(withinMegasaurusRide(MEGASAURUS.x + 7, MEGASAURUS.z + 7), false);
+  assert.equal(blockedPoint(MEGASAURUS.x + 2, MEGASAURUS.z + 2, 0), true);
+  assert.equal(blockedPoint(MEGASAURUS.x + 2, MEGASAURUS.z - 2, 0), false);
 });
 
 test('every ride has a name, theme, theme color and five-ticket price', () => {

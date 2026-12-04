@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { World } from '../npc.js';
-import { FACILITIES, RIDE_PERIMETERS } from '../public/activities.js';
+import { FACILITIES, MEGASAURUS, RIDE_PERIMETERS } from '../public/activities.js';
 import { createParkCameras, renderCameraView } from '../public/park-cameras.js';
 import { dronePosition, isPrivateArea, SECURITY_CAMERAS, SECURITY_DRONE_ROUTE, surveillanceCovers } from '../public/security-layout.js';
 
@@ -10,7 +10,7 @@ test('virtual cameras cover every ride and follow their moving seats', () => {
   const scene = new THREE.Scene();
   const wheel = new THREE.Group(), carousel = new THREE.Group();
   scene.add(wheel, carousel);
-  wheel.position.set(-16, 12, -30); carousel.position.set(22, 0, -26);
+  wheel.position.set(MEGASAURUS.x, MEGASAURUS.height, MEGASAURUS.z); carousel.position.set(22, 0, -26);
   const cabins = [new THREE.Group(), new THREE.Group()], horses = [new THREE.Group(), new THREE.Group()];
   cabins.forEach((seat, i) => { seat.position.x = 3 + i; wheel.add(seat); });
   horses.forEach((seat, i) => { seat.position.x = 3 + i; carousel.add(seat); });
@@ -71,7 +71,7 @@ test('webcam renders hide people at or approaching the restroom and restore visi
 test('server drone and camera coverage report public incidents without reporting private areas', () => {
   const restroom = FACILITIES.find(f => f.id === 'restroom');
   const players = new Map([
-    [1, { id: 1, name: 'Public', x: -16, z: -30, down: true, reported: false }],
+    [1, { id: 1, name: 'Public', x: MEGASAURUS.x, z: MEGASAURUS.z, down: true, reported: false }],
     [2, { id: 2, name: 'Private', x: restroom.x, z: restroom.z, down: true, reported: false }]
   ]);
   const radio = [], world = new World(players, msg => radio.push(msg));

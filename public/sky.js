@@ -14,6 +14,10 @@ export function bodyDirection(clockMin, phaseOffset = 0) {
   return new THREE.Vector3(-Math.cos(a), Math.sin(a), -0.3).normalize();
 }
 
+export function shadowLightPosition(direction) {
+  return new THREE.Vector3(direction.x * 240, Math.max(48, direction.y * 240), direction.z * 240);
+}
+
 // 1 from 20:00 to 06:00, fading to 0 across the preceding and following hour.
 export function nightAmount(clockMin) {
   const dist = Math.abs((((clockMin - 60 + 720) % DAY) + DAY) % DAY - 720);
@@ -122,7 +126,7 @@ export function createSky(scene) {
     });
     if (light) {
       const dir = night > 0.5 ? moonDir : sunDir;
-      light.position.set(dir.x * 60, Math.max(12, dir.y * 60), dir.z * 60);
+      light.position.copy(shadowLightPosition(dir));
       light.color.set(night > 0.5 ? '#9fb4ff' : tint.set('#ffffff').lerp(sunLow, clamp01(1 - sunDir.y * 2.5) * 0.5));
     }
     return { phase, phaseName: moonPhaseName(phase), night };

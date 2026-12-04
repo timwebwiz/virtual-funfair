@@ -125,6 +125,47 @@ test('park audio has an opt-in original theme, welcome announcement and ride sou
   }
 });
 
+test('dinosaur calls are opt-in, distance-limited, varied and stopped when disabled', async () => {
+  const oscillators = [], volumes = [];
+  const context = {
+    state: 'running', currentTime: 1, destination: {},
+    createOscillator() {
+      const oscillator = {
+        frequency: { setValueAtTime(value) { oscillator.pitch = value; }, exponentialRampToValueAtTime() {} },
+        stops: [], connect() {}, start() {}, stop(time) { this.stops.push(time); }
+      };
+      oscillators.push(oscillator);
+      return oscillator;
+    },
+    createGain() {
+      return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime(value) { volumes.push(value); } }, connect() {} };
+    }
+  };
+  const audio = createParkAudio(context);
+  try {
+    audio.playDinosaurCall(0, 0);
+    assert.equal(oscillators.length, 0);
+    await audio.setEffectsEnabled(true);
+    const baseline = oscillators.length;
+    audio.playDinosaurCall(0, 35);
+    audio.playDinosaurCall(0, NaN);
+    assert.equal(oscillators.length, baseline);
+    audio.playDinosaurCall(0, 0);
+    const nearVolume = volumes.at(-4);
+    const nearPitch = oscillators[baseline].pitch;
+    audio.playDinosaurCall(1, 20);
+    assert.equal(oscillators.length, baseline + 4);
+    assert.notEqual(oscillators[baseline + 2].pitch, nearPitch);
+    assert.ok(volumes.at(-4) < nearVolume);
+    await audio.setEffectsEnabled(false);
+    assert.ok(oscillators.slice(baseline).every(oscillator => oscillator.stops.at(-1) === context.currentTime));
+    audio.playDinosaurCall(0, 0);
+    assert.equal(oscillators.length, baseline + 4);
+  } finally {
+    audio.dispose();
+  }
+});
+
 test('entrance services, queue lanes, accessible forecourt and drop-off zones work', () => {
   const previousDocument = globalThis.document;
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -251,7 +292,7 @@ test('Midway Avenue is a clear north-south route with collision-matched shops an
     const route = findPath(tent.x + inward * 6, tent.z, table.x - Math.sign(table.x) * 2, table.z, 0.3);
     assert.ok(route.path.length, `picnic table inaccessible for ${table.tent}`);
   }
-  assert.equal(MIDWAY_LINKS.length, 3);
+  assert.equal(MIDWAY_LINKS.length, 4);
   for (const link of MIDWAY_LINKS) {
     for (let step = 0; step <= 10; step++) {
       const progress = step / 10;
@@ -293,6 +334,9 @@ test('Midway Avenue signage and seasonal stage animate and respond to nearby pla
     assert.ok(pavement.position.y + pavement.geometry.parameters.height / 2 <= 0.02);
     assert.ok(pavement.userData.clearRouteWidth >= MIDWAY_ACCESSIBILITY.clearRouteWidth);
     assert.equal(scene.getObjectByName('midwayStepFreeGuideStrip').userData.stepFree, true);
+    assert.equal(scene.getObjectByName('midwayStepFreeGuideStrip').material.emissive.getHexString(), '9be8ff');
+    assert.equal(scene.getObjectsByProperty('name', 'midwayGlowPathwayEdge').length, 2);
+    assert.equal(scene.getObjectsByProperty('name', 'midwayGlowRideConnectionEdges').length, MIDWAY_LINKS.length);
     assert.equal(scene.getObjectsByProperty('name', 'midwayAccessibleRestBay').length, 4);
     assert.ok(scene.getObjectsByProperty('name', 'midwayAccessibleRestSurface').every(surface =>
       surface.position.y + surface.geometry.parameters.height / 2 <= 0.01

@@ -7,12 +7,19 @@ export const FACILITIES = [
   { id: 'game', label: 'Target game', x: -7, z: 10, color: '#d34a68' },
   { id: 'sport', label: 'Ball game', x: 7, z: 10, color: '#4b9b66' }
 ];
+export const MEGASAURUS = Object.freeze({ x: -28, z: -52, height: 12, radius: 10, yaw: Math.PI / 4, cabinOffset: 1.75, entranceZ: -41 });
+export function withinMegasaurusRide(x, z) {
+  const dx = x - MEGASAURUS.x, dz = z - MEGASAURUS.z;
+  const c = Math.cos(MEGASAURUS.yaw), s = Math.sin(MEGASAURUS.yaw);
+  return Math.abs(c * dx - s * dz) <= MEGASAURUS.radius + 1.5 && Math.abs(s * dx + c * dz) <= 2.5;
+}
 export const RIDES = {
-  wheel: { label: 'Ferris wheel', theme: 'Sky-high scenic flight', themeColor: '#e63946', ticketCost: 5, x: -16, z: -22 },
+  wheel: { label: 'The Megasaurus', theme: 'A scenic prehistoric panorama', themeColor: '#e63946', ticketCost: 5, x: MEGASAURUS.x, z: MEGASAURUS.entranceZ },
   carousel: { label: 'Carousel', theme: 'Classic carousel horses', themeColor: '#e9b949', ticketCost: 5, x: 22, z: -16 }
 };
+export const rideNameInSentence = ride => ride.label.startsWith('The ') ? ride.label : `the ${ride.label}`;
 export const RIDE_PERIMETERS = [
-  { ride: 'wheel', x: -16, z: -30, halfWidth: 12, halfDepth: 8, gateHalfWidth: 2 },
+  { ride: 'wheel', x: MEGASAURUS.x, z: MEGASAURUS.z, halfWidth: 11, halfDepth: 11, gateHalfWidth: 2 },
   { ride: 'carousel', x: 22, z: -26, halfWidth: 8.5, halfDepth: 8.5, gateHalfWidth: 2 }
 ];
 export const RIDE_BARRIERS = RIDE_PERIMETERS.flatMap(({ ride, x, z, halfWidth, halfDepth, gateHalfWidth }) => {

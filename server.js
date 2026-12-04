@@ -7,7 +7,7 @@ import { World } from './npc.js';
 import { OBSTACLES, blockedPoint } from './nav.js';
 import { PAD } from './stockroom.js';
 import { LANGS } from './culture.js';
-import { ACTIVITIES, RIDES, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance } from './public/activities.js';
+import { ACTIVITIES, RIDES, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, withinMegasaurusRide, rideNameInSentence } from './public/activities.js';
 import { createAccounts } from './accounts.js';
 import { PARK_AREAS } from './public/park-passes.js';
 import { createNewsletterHandler, notificationConfig, openNotificationStore, smtpTransport } from './newsletters.js';
@@ -216,7 +216,7 @@ wss.on('connection', (ws, req) => {
           send(ws, { t: 'area-block', x: p.x, z: p.z, text: 'A valid day pass is required to enter that area.' });
         }
       }
-      const onRide = p.ride === 'wheel' ? Math.abs(nx + 16) <= 11 && Math.abs(nz + 30) <= 2 :
+      const onRide = p.ride === 'wheel' ? withinMegasaurusRide(nx, nz) :
         p.ride === 'carousel' ? Math.hypot(nx - 22, nz + 26) <= 6.5 : false;
       const rideAccess = !inRidePerimeter({ x: nx, z: nz }) || nearRideEntrance({ x: nx, z: nz });
       if (canMove && (onRide || (!p.ride && !blockedPoint(nx, nz, 0.3) && rideAccess))) {
@@ -276,7 +276,7 @@ wss.on('connection', (ws, req) => {
           const ticketsRemaining = p.userId
             ? accounts.debitTickets(p.userId, ride.ticketCost)
             : p.guestTickets >= ride.ticketCost ? (p.guestTickets -= ride.ticketCost) : null;
-          if (ticketsRemaining === null) send(ws, { t: 'note', text: `Not enough virtual tickets to board the ${ride.label}. It costs ${ride.ticketCost} tickets per ride.` });
+          if (ticketsRemaining === null) send(ws, { t: 'note', text: `Not enough virtual tickets to board ${rideNameInSentence(ride)}. It costs ${ride.ticketCost} tickets per ride.` });
           else {
             const rideState = world.rides[m.ride];
             if (![...players.values()].some(other => other.ride === m.ride)) rideState.timer = 8;

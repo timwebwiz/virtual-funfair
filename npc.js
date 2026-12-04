@@ -5,9 +5,10 @@ import { maintMethods } from './maint.js';
 import { Crates, crateMethods, CRATE_R } from './stockroom.js';
 import { slopeAlong, onMud, steepness } from './public/terrain.js';
 import { dronePosition, surveillanceCovers } from './public/security-layout.js';
+import { MEGASAURUS, RIDES } from './public/activities.js';
 const boothFront = i => { const a = i / 6 * Math.PI * 2; return [Math.cos(a) * 14, Math.sin(a) * 14]; };
 const SPOTS = {
-  wheel: [-16, -22], carousel: [22, -18], booth0: boothFront(0), booth1: boothFront(1), booth2: boothFront(2),
+  wheel: [RIDES.wheel.x, RIDES.wheel.z], carousel: [22, -18], booth0: boothFront(0), booth1: boothFront(1), booth2: boothFront(2),
   booth3: boothFront(3), booth4: boothFront(4), booth5: boothFront(5), plaza: [0, 0], gate: [0, 30]
 };
 const SHELTER = [[22, -18], boothFront(0), boothFront(3)];
@@ -27,8 +28,8 @@ const LOOKS = {
   operator: { skin: '#d9a07a', hair: '#2b2118', shirt: '#176b87', pants: '#26384a', vest: '#ffd400', hat: '#f5f5f5' },
   medic: { skin: '#e0ac8c', hair: '#5a3a1a', shirt: '#f8f9fa', pants: '#2a9d8f', vest: '#e63946' }
 };
-const POSTS = [[0, 26], [-12, -22], [18, -18]]; // gate, ferris wheel, carousel
-const ZONES = [{ x: -16, z: -30, r: 6, name: 'ferris wheel machinery' }, { x: 22, z: -26, r: 8.5, name: 'carousel platform' }];
+const POSTS = [[0, 26], [RIDES.wheel.x + 4, RIDES.wheel.z + 2], [18, -18]];
+const ZONES = [{ x: MEGASAURUS.x, z: MEGASAURUS.z, r: 6, name: 'Megasaurus machinery' }, { x: 22, z: -26, r: 8.5, name: 'carousel platform' }];
 const inZone = p => ZONES.find(z => Math.hypot(p.x - z.x, p.z - z.z) < z.r);
 const KIT = 6;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -601,7 +602,7 @@ export class World {
       const buddy = this.npcs.find(o => o !== n && o.role === 'visitor' && !o.down && o.state === 'walk' && dist(n, o) < 2.5);
       if (buddy) {
         n.state = buddy.state = 'talk'; n.wait = buddy.wait = rnd(3, 5); this.face(n, buddy); this.face(buddy, n);
-        this.speak(n, pick(['Nice day!', 'Seen the ferris wheel?', 'I\'m starving.'])); this.speak(buddy, pick(['Same here!', 'Let\'s go together.', 'Haha, true.'])); n.cool = buddy.cool = 20; return;
+        this.speak(n, pick(['Nice day!', 'Seen The Megasaurus?', 'I\'m starving.'])); this.speak(buddy, pick(['Same here!', 'Let\'s go together.', 'Haha, true.'])); n.cool = buddy.cool = 20; return;
       }
     }
     n.wait -= dt;

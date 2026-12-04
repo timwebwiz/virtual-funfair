@@ -209,7 +209,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   };
   const currentDay = () => new Date().toISOString().slice(0, 10);
-  const attractionIds = new Set(['wheel', 'carousel', 'bumblebee', 'game', 'sport', 'climb']);
+  const attractionIds = new Set(['wheel', 'carousel', 'bumblebee', 'webSlinger', 'game', 'sport', 'climb']);
   function awardDailyTokens(userId, day, category) {
     q('INSERT OR IGNORE INTO wallet_credits (user_id,currency,amount,grant_key,created) VALUES (?,?,?,?,?)')
       .run(userId, 'tokens', 20, `daily:${day}:${category}`, Date.now());

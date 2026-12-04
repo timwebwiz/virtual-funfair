@@ -24,12 +24,12 @@ function buildModels(runtime, script, kinds, validGroup, validColor, { maxGroup 
 
 export const buildWildlifeModels = (runtime, script) => buildModels(runtime, script, [0, 1, 2], (kind, group) => kind === 2 || group === 0, (_, color) => color >= 0 && color <= 5);
 export const buildParkDetails = (runtime, script) => {
-  const [grass, tree, water, avatar, wheel, carousel, mascotBody, mascotWing, entrance, foodTent, wheelCabin, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, paradeFoliage, paradeLog, paradePlatform, paradeTent, beeCar, beeFlower] = buildModels(
+  const [grass, tree, water, avatar, wheel, carousel, mascotBody, mascotWing, entrance, foodTent, wheelCabin, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, paradeFoliage, paradeLog, paradePlatform, paradeTent, beeCar, beeFlower, spiderBody, spiderArm, spiderCar, spiderAnimatronic, spiderMotion, beeMotion] = buildModels(
     runtime,
     script,
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27],
     (kind, group) => kind === 9 ? group <= 5 : kind === 19 ? group >= 1 && group <= 4 : kind === 10 ? group <= 1 : kind === 11 ? group <= 3 : group === 0,
-    (kind, color) => color >= 0 && color <= [2, 3, 1, 1, 1, 1, 1, 1, 2, 8, 3, 4, 5, 3, 3, 3, 2, 1, 1, 3, 2, 2][kind],
+    (kind, color) => color >= 0 && color <= [2, 3, 1, 1, 1, 1, 1, 1, 2, 8, 3, 4, 5, 3, 3, 3, 2, 1, 1, 3, 2, 2, 2, 2, 1, 1, 0, 0][kind],
     { maxGroup: 5, maxScale: 10, maxCoordinate: 14 }
   );
   const cabinMotion = buildModels(
@@ -42,7 +42,19 @@ export const buildParkDetails = (runtime, script) => {
   if (cabinMotion.some((angle, i) => Math.abs(angle + i * Math.PI / 8) > 0.001)) {
     throw new Error('AngelScript returned invalid cabin counter-rotation');
   }
-  return { grass, tree, water, avatar, wheel, carousel, mascot: { body: mascotBody, wing: mascotWing }, entrance, foodTent, wheelCabin, cabinMotion, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, paradeFoliage, paradeLog, paradePlatform, paradeTent, beeCar, beeFlower };
+  if (spiderMotion.length !== 101 || spiderMotion.some((part, i) =>
+    Math.abs(part[2] - i / 100) > 0.0001 || part[3] < 0 || part[3] > 1.00001 || part[4] < 0 || part[4] > 1.00001 ||
+    (i > 0 && part[3] < spiderMotion[i - 1][3]))) {
+    throw new Error('AngelScript returned invalid spider ride motion');
+  }
+  if (beeMotion.length !== 101 || beeMotion.some((part, i) => {
+    const u = i / 100;
+    return Math.abs(part[2] - u) > 0.0001 ||
+      Math.abs(part[3] - u ** 3 * (10 + u * (-15 + 6 * u))) > 0.0001 ||
+      Math.abs(part[4] - 16 * u ** 2 * (1 - u) ** 2) > 0.0001 ||
+      Math.abs(part[8] - 32 * u * (1 - u) * (1 - 2 * u)) > 0.0001;
+  })) throw new Error('AngelScript returned invalid Bumblebee ride motion');
+  return { grass, tree, water, avatar, wheel, carousel, mascot: { body: mascotBody, wing: mascotWing }, entrance, foodTent, wheelCabin, cabinMotion, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, paradeFoliage, paradeLog, paradePlatform, paradeTent, beeCar, beeFlower, beeMotion, spiderBody, spiderArm, spiderCar, spiderAnimatronic, spiderMotion };
 };
 
 export async function loadWildlifeModels() {

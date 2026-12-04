@@ -111,7 +111,8 @@ export const MIDWAY_LINKS = [
   straight(WHEEL_TURN.to, { x: RIDES.wheel.x, z: RIDES.wheel.z }),
   straight({ x: 4.5, z: -10 }, PARADE_TURN.from),
   PARADE_TURN,
-  straight(PARADE_TURN.to, { x: RIDES.carousel.x, z: PREHISTORIC_PARADE.z + PREHISTORIC_PARADE.radius })
+  straight(PARADE_TURN.to, { x: RIDES.carousel.x, z: PREHISTORIC_PARADE.z + PREHISTORIC_PARADE.radius }),
+  straight({ x: -4.5, z: -10 }, { x: RIDES.webSlinger.x, z: RIDES.webSlinger.z })
 ];
 
 export function linkPoint(link, t) {

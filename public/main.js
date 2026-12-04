@@ -6,10 +6,11 @@ import { createEyeReflections } from './eye-reflections.js';
 import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat, effectiveMood, IDLE_EMOTE, balanceFor, stumbleRate, slopeSpeed, cognitiveLoad, focusState } from './playerstate.js';
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
 import { detectDevice, pollGamepad, QualityGovernor, applyParkQuality } from './device.js';
-import { Needs, FACILITIES, RIDES, BUMBLEBEE, MEGASAURUS, PREHISTORIC_PARADE, RIDE_APPROACHES, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, isWetFooting, scoreTiming, rideNameInSentence } from './activities.js';
+import { Needs, FACILITIES, RIDES, BUMBLEBEE, WEB_SLINGER, MEGASAURUS, PREHISTORIC_PARADE, RIDE_APPROACHES, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, isWetFooting, scoreTiming, rideNameInSentence } from './activities.js';
 import { advanceMegasaurus, createMegasaurusCabin, createMegasaurusTheme } from './megasaurus.js';
 import { createPrehistoricParade } from './prehistoric-parade.js';
-import { createBumblebee } from './bumblebee.js';
+import { createBumblebee, createBumblebeeClock } from './bumblebee.js';
+import { createWebSlinger } from './web-slinger.js';
 import { nonSlipMaterial } from './ride-surfaces.js';
 import { paradeTravel } from './parade-motion.js';
 import { initArmband } from './armband.js';
@@ -160,10 +161,14 @@ function start(name, models) {
   const parkEntry = createParkEntryArea(scene);
   const mascot = createParkMascot(scene, parkDetails, midwayAvenue.season);
 
-  // hills (smooth cosine bumps matching terrain.js) and mud patches
+  // hills (matching terrain.js) and mud patches
   for (const o of HILLS) {
     const pts = []; for (let i = 0; i <= 24; i++) { const r = o.r * (1 - i / 24); pts.push(new THREE.Vector2(r, o.h * 0.5 * (1 + Math.cos(Math.PI * r / o.r)))); }
-    const hill = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), new THREE.MeshStandardMaterial({ color: '#4f9a4f' }));
+    const geometry = new THREE.LatheGeometry(pts, 48);
+    const vertices = geometry.attributes.position;
+    for (let i = 0; i < vertices.count; i++) vertices.setY(i, heightAt(o.x + vertices.getX(i), o.z + vertices.getZ(i)));
+    geometry.computeVertexNormals();
+    const hill = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#4f9a4f' }));
     hill.position.set(o.x, 0, o.z); hill.receiveShadow = true; hill.castShadow = true; scene.add(hill);
   }
   for (const o of MUD) {
@@ -221,14 +226,16 @@ function start(name, models) {
     leg.position.set(0, 0, s * 2); leg.rotation.x = s * 0.15; leg.castShadow = true; wheelMount.add(leg);
   }
 
-  const beacons = [0, 1, 2].map(() => new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), new THREE.MeshStandardMaterial({ color: '#ffb000', emissive: '#ffb000' })));
-  beacons[0].position.set(MEGASAURUS.x, 25, MEGASAURUS.z); beacons[1].position.set(PREHISTORIC_PARADE.x, 9.2, PREHISTORIC_PARADE.z); beacons[2].position.set(BUMBLEBEE.x, 6, BUMBLEBEE.z); beacons.forEach(b => { b.visible = false; scene.add(b); });
+  const beacons = Object.keys(RIDES).map(() => new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), new THREE.MeshStandardMaterial({ color: '#ffb000', emissive: '#ffb000' })));
+  beacons[0].position.set(MEGASAURUS.x, 25, MEGASAURUS.z); beacons[1].position.set(PREHISTORIC_PARADE.x, 9.2, PREHISTORIC_PARADE.z); beacons[2].position.set(BUMBLEBEE.x, 6, BUMBLEBEE.z); beacons[3].position.set(WEB_SLINGER.x, 6, WEB_SLINGER.z); beacons.forEach(b => { b.visible = false; scene.add(b); });
 
   const parade = createPrehistoricParade(scene, parkDetails, parkAudio.playDinosaurCall, parkAudio.playFoliageRustle);
   const { carousel, seats: paradeSeats, restraints: paradeRestraints } = parade;
   let paradeTargetAngle = null, paradeElapsed = 0;
   const bumblebee = createBumblebee(scene, parkDetails);
-  let beeElapsed = 0;
+  const webSlinger = createWebSlinger(scene, parkDetails);
+  const beeClock = createBumblebeeClock();
+  let spiderElapsed = 0;
   const parkCameras = createParkCameras(scene, cabins, paradeSeats, innerWidth / innerHeight);
   addEventListener('resize', () => parkCameras.resize(innerWidth / innerHeight));
 
@@ -352,7 +359,7 @@ function start(name, models) {
     marker.position.set(f.x, heightAt(f.x, f.z), f.z); scene.add(marker);
   }
   const buildRideApproach = ({ ride, x, z: entranceZ, depth, width, rampDepth }) => {
-    const color = { wheel: '#e63946', carousel: '#e9b949', bumblebee: '#f4accb' }[ride], treadSurface = nonSlipMaterial('#c4a574');
+    const color = { wheel: '#e63946', carousel: '#e9b949', bumblebee: '#f4accb', webSlinger: '#984ed1' }[ride], treadSurface = nonSlipMaterial('#c4a574');
     const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, depth), treadSurface);
     deck.name = `nonSlipApproach:${ride}`;
     deck.position.set(x, 0.08, entranceZ - depth / 2); deck.receiveShadow = true; scene.add(deck);
@@ -490,7 +497,7 @@ function start(name, models) {
     }
     litterMeshes.forEach((mesh, id) => { if (!live.has(id)) { scene.remove(mesh); litterMeshes.delete(id); } });
   };
-  let rideFault = [0, 0, 0], rideOperations = {};
+  let rideFault = [0, 0, 0, 0], rideOperations = {};
   const playRideCue = (emergency, ride) => {
     parkAudio.playRideCue(emergency, ride);
   };
@@ -669,8 +676,10 @@ function start(name, models) {
     else if (m.t === 'npcs') {
       parkSnapshot = true;
       const previousRideOperations = rideOperations;
-      weather = m.w; syncLitter(m.l || []); rideFault = m.r || [0, 0, 0]; rideOperations = m.ops || {};
-      beeElapsed = rideOperations.bumblebee?.elapsed ?? 0;
+      weather = m.w; syncLitter(m.l || []); rideFault = m.r || [0, 0, 0, 0]; rideOperations = m.ops || {};
+      beeClock.sync(rideOperations.bumblebee);
+      if (rideOperations.webSlinger?.phase === 'running') spiderElapsed = rideOperations.webSlinger.elapsed ?? 0;
+      else if (rideOperations.webSlinger?.phase !== 'stopped') spiderElapsed = 0;
       parkCameras.setDrone(m.securityDrone);
       for (const key of Object.keys(RIDES)) {
         const phase = rideOperations[key]?.phase;
@@ -1096,10 +1105,11 @@ function start(name, models) {
 
     wheelTargetAngle = advanceMegasaurus(wheel, cabins, wheelTargetAngle, rideOperations.wheel?.phase === 'running', dt, parkDetails?.cabinMotion);
     const beeRunning = rideOperations.bumblebee?.phase === 'running';
-    if (beeRunning) beeElapsed = Math.min(BUMBLEBEE.cycleSeconds, beeElapsed + dt);
-    bumblebee.update(beeElapsed, rideOperations.bumblebee?.cycle || 1, beeRunning);
+    bumblebee.update(beeClock.advance(dt), rideOperations.bumblebee?.cycle || 1);
+    if (rideOperations.webSlinger?.phase === 'running') spiderElapsed = Math.min(WEB_SLINGER.cycleSeconds, spiderElapsed + dt);
+    webSlinger.update(spiderElapsed, rideOperations.webSlinger?.cycle || 1);
     if (riding) {
-      const seat = riding === 'wheel' ? cabins[rideSeat] : riding === 'carousel' ? paradeSeats[rideSeat] : bumblebee.seats[rideSeat];
+      const seat = riding === 'wheel' ? cabins[rideSeat] : riding === 'carousel' ? paradeSeats[rideSeat] : riding === 'bumblebee' ? bumblebee.seats[rideSeat] : webSlinger.seats[rideSeat];
       seat.getWorldPosition(me.position);
       me.position.y += riding === 'wheel' ? -0.5 : 0.4;
       vy = 0;
@@ -1216,8 +1226,10 @@ function start(name, models) {
     }
     parade.update(t, me.position, rideOperations.carousel?.phase === 'running', lit * (weather === 'rain' ? 0.5 : 1), dev.reduceMotion);
     bumblebee.updateLighting(lit * (weather === 'rain' ? 0.5 : 1));
+    webSlinger.updateTheme(t, me.position, lit * (weather === 'rain' ? 0.5 : 1), dev.reduceMotion);
     parkAudio.updateParadeMusic(Math.hypot(me.position.x - PREHISTORIC_PARADE.x, me.position.z - PREHISTORIC_PARADE.z));
     parkAudio.updateBeeAudio(Math.hypot(me.position.x - BUMBLEBEE.x, me.position.z - BUMBLEBEE.z), beeRunning);
+    parkAudio.updateSpiderAudio(Math.hypot(me.position.x - WEB_SLINGER.x, me.position.z - WEB_SLINGER.z));
     const animateRestraints = (bars, operation, openAngle) => {
       const phase = operation?.phase || 'loading', occupied = new Set(operation?.seats || []), locked = new Set(operation?.lockedSeats || []);
       bars.forEach((bar, seat) => {
@@ -1231,6 +1243,7 @@ function start(name, models) {
     animateRestraints(cabinRestraints, rideOperations.wheel, -1.05);
     animateRestraints(paradeRestraints, rideOperations.carousel, -0.85);
     animateRestraints(bumblebee.restraints, rideOperations.bumblebee, -0.85);
+    animateRestraints(webSlinger.restraints, rideOperations.webSlinger, -0.85);
     wheelLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 1.1 + (rideOperations.wheel?.phase === 'running' && Math.sin(t * 5 + i) > 0 ? 0.7 : 0); });
     updateRideSafetyControls();
     beacons.forEach((b, i) => { const v = rideFault[i]; b.visible = !!v; if (v) { b.material.color.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissive.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissiveIntensity = Math.sin(t * 8) > 0 ? 3 : 0.3; } });

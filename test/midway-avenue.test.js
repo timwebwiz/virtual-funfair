@@ -314,7 +314,7 @@ test('Midway Avenue is a clear north-south route with collision-matched shops an
     const route = findPath(tent.x + inward * 6, tent.z, table.x - Math.sign(table.x) * 2, table.z, 0.3);
     assert.ok(route.path.length, `picnic table inaccessible for ${table.tent}`);
   }
-  assert.equal(MIDWAY_LINKS.length, 6);
+  assert.equal(MIDWAY_LINKS.length, 7);
   for (const link of MIDWAY_LINKS) {
     for (let step = 0; step <= 10; step++) {
       const progress = step / 10;

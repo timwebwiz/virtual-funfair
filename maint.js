@@ -1,6 +1,6 @@
 // Maintenance crew: cleaners and technicians. Mixed into World.prototype (see npc.js).
 import { DEPOT, front } from './nav.js';
-import { BUMBLEBEE, RIDES } from './public/activities.js';
+import { BUMBLEBEE, WEB_SLINGER, RIDES } from './public/activities.js';
 import { PARADE_CYCLE_SECONDS } from './public/parade-motion.js';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -13,7 +13,8 @@ const PRIORITY = { rideMajor: 4, rideMinor: 3, call: 3, spill: 3, litter: 1 };
 export const RIDE_DEFS = {
   wheel: { name: 'Megasaurus', x: RIDES.wheel.x, z: RIDES.wheel.z, cycleSeconds: 42, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
   carousel: { name: 'Prehistoric Parade', x: RIDES.carousel.x, z: RIDES.carousel.z, cycleSeconds: PARADE_CYCLE_SECONDS, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
-  bumblebee: { name: 'Flight of the Bumblebee', x: RIDES.bumblebee.x, z: RIDES.bumblebee.z, cycleSeconds: BUMBLEBEE.cycleSeconds, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 }
+  bumblebee: { name: 'Flight of the Bumblebee', x: RIDES.bumblebee.x, z: RIDES.bumblebee.z, cycleSeconds: BUMBLEBEE.cycleSeconds, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 },
+  webSlinger: { name: 'Web Slinger', x: RIDES.webSlinger.x, z: RIDES.webSlinger.z, cycleSeconds: WEB_SLINGER.cycleSeconds, inspectionEvery: 3, drillEvery: 5, inspectionSeconds: 6, drillSeconds: 4 }
 };
 
 export const maintMethods = {
@@ -407,7 +408,7 @@ export const maintMethods = {
         const riders = [...this.players.values()].filter(p => p.ride === key);
         return [key, {
           phase: ride.phase, cycle: ride.cycle, timer: Math.ceil(ride.timer), checks: ride.checks.map(c => c.operatorName),
-          ...(['carousel', 'bumblebee'].includes(key) && ride.phase === 'running' ? { elapsed: ride.cycleSeconds - ride.timer } : {}),
+          ...(['carousel', 'bumblebee', 'webSlinger'].includes(key) && ride.phase === 'running' ? { elapsed: ride.cycleSeconds - ride.timer } : {}),
           seats: riders.map(p => p.rideSeat), lockedSeats: riders.filter(p => p.restraintLocked).map(p => p.rideSeat)
         }];
       })),

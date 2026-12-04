@@ -131,7 +131,7 @@ test('foliage effects are opt-in, distance limited and stop on mute', async () =
 });
 
 test('walkways join end to end with curved turns and the ride gets a park-colored tented top', async () => {
-  const paradeLinks = MIDWAY_LINKS.slice(3);
+  const paradeLinks = MIDWAY_LINKS.slice(3, 6);
   assert.equal(paradeLinks.filter(link => link.curve).length, 1);
   paradeLinks.slice(1).forEach((link, i) => {
     assert.deepEqual(link.from, paradeLinks[i].to);

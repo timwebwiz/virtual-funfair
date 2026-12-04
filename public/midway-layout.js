@@ -1,5 +1,5 @@
 import { PARK_BRAND } from './park-brand.js';
-import { RIDES } from './activities.js';
+import { PREHISTORIC_PARADE, RIDES } from './activities.js';
 
 export const MIDWAY_AVENUE = { x: 0, north: -48, south: 33, width: 9 };
 export const MIDWAY_ACCESSIBILITY = {
@@ -79,12 +79,48 @@ export const ENTRANCE_FLOW = {
   pickUp: { x: 13.2, z: 39 }
 };
 
+const CURVE_RADIUS = 4;
+const linkWidth = 3.4;
+const straight = (from, to) => ({ from, to, width: linkWidth });
+// Quarter-turn arc: `start`/`end` are angles (radians) around the centre, travelling from `from` to `to`.
+const turn = (center, start, end) => ({
+  from: { x: center.x + CURVE_RADIUS * Math.cos(start), z: center.z + CURVE_RADIUS * Math.sin(start) },
+  to: { x: center.x + CURVE_RADIUS * Math.cos(end), z: center.z + CURVE_RADIUS * Math.sin(end) },
+  width: linkWidth,
+  curve: { x: center.x, z: center.z, radius: CURVE_RADIUS, start, end }
+});
+
+const WHEEL_TURN = turn({ x: RIDES.wheel.x + CURVE_RADIUS, z: -32 - CURVE_RADIUS }, Math.PI / 2, Math.PI);
+const PARADE_TURN = turn({ x: RIDES.carousel.x - CURVE_RADIUS, z: -10 - CURVE_RADIUS }, Math.PI / 2, 0);
+
 export const MIDWAY_LINKS = [
-  { from: { x: -4.5, z: -32 }, to: { x: RIDES.wheel.x, z: -32 }, width: 3.4 },
-  { from: { x: RIDES.wheel.x, z: -32 }, to: { x: RIDES.wheel.x, z: RIDES.wheel.z }, width: 3.4 },
-  { from: { x: 4.5, z: -10 }, to: { x: 17, z: -10 }, width: 3.4 },
-  { from: { x: 17, z: -10 }, to: { x: 22, z: -16 }, width: 3.4 }
+  straight({ x: -4.5, z: -32 }, WHEEL_TURN.from),
+  WHEEL_TURN,
+  straight(WHEEL_TURN.to, { x: RIDES.wheel.x, z: RIDES.wheel.z }),
+  straight({ x: 4.5, z: -10 }, PARADE_TURN.from),
+  PARADE_TURN,
+  straight(PARADE_TURN.to, { x: RIDES.carousel.x, z: PREHISTORIC_PARADE.z + PREHISTORIC_PARADE.radius })
 ];
+
+export function linkPoint(link, t) {
+  if (!link.curve) return { x: link.from.x + (link.to.x - link.from.x) * t, z: link.from.z + (link.to.z - link.from.z) * t };
+  const angle = link.curve.start + (link.curve.end - link.curve.start) * t;
+  return { x: link.curve.x + link.curve.radius * Math.cos(angle), z: link.curve.z + link.curve.radius * Math.sin(angle) };
+}
+
+export function distanceToLink(link, x, z) {
+  if (link.curve) {
+    const { x: cx, z: cz, radius, start, end } = link.curve;
+    const angle = Math.atan2(z - cz, x - cx);
+    const lo = Math.min(start, end), hi = Math.max(start, end);
+    const wrapped = angle < lo - 1e-9 ? angle + Math.PI * 2 : angle;
+    if (wrapped >= lo && wrapped <= hi) return Math.abs(Math.hypot(x - cx, z - cz) - radius);
+    return Math.min(...[link.from, link.to].map(p => Math.hypot(x - p.x, z - p.z)));
+  }
+  const dx = link.to.x - link.from.x, dz = link.to.z - link.from.z;
+  const t = Math.max(0, Math.min(1, ((x - link.from.x) * dx + (z - link.from.z) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(x - link.from.x - t * dx, z - link.from.z - t * dz);
+}
 
 export const MIDWAY_OBSTACLES = [
   ...MIDWAY_SHOPS.filter(shop => shop.kind !== 'food').map(({ x, z }) => ({ x, z, halfWidth: 1.8, halfDepth: 1.25 })),

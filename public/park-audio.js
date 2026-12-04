@@ -2,6 +2,7 @@ import { PARK_BRAND } from './park-brand.js';
 
 const THEME_NOTES = [392, 494, 587, 784, 659, 587, 494, 392];
 const WELCOME_NOTES = [392, 494, 587, 784];
+const PARADE_NOTES = [220, 261.63, 329.63, 392, 329.63, 293.66, 261.63, 196];
 
 export function createParkAudio(context) {
   let musicEnabled = false;
@@ -9,7 +10,9 @@ export function createParkAudio(context) {
   let announcementsEnabled = false;
   let musicTimer = null;
   let noteIndex = 0;
+  let paradeDistance = Infinity;
   const dinosaurVoices = new Set();
+  const foliageVoices = new Set();
 
   const playNote = (frequency, start, duration = 0.32, volume = 0.018) => {
     if (!context || context.state !== 'running') return;
@@ -42,6 +45,8 @@ export function createParkAudio(context) {
   const stopDinosaurCalls = () => {
     for (const oscillator of dinosaurVoices) oscillator.stop(context.currentTime);
     dinosaurVoices.clear();
+    for (const source of foliageVoices) source.stop(context.currentTime);
+    foliageVoices.clear();
   };
 
   const playDinosaurCall = (dinosaur, distance) => {
@@ -67,6 +72,26 @@ export function createParkAudio(context) {
     }
   };
 
+  const playFoliageRustle = distance => {
+    if (!effectsEnabled || !context || context.state !== 'running' ||
+        !Number.isFinite(distance) || distance < 0 || distance >= 28) return;
+    const duration = 1.2, start = context.currentTime + 0.02;
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    const source = context.createBufferSource(), filter = context.createBiquadFilter(), gain = context.createGain();
+    source.buffer = buffer;
+    filter.type = 'lowpass';
+    filter.frequency.value = 1200;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.012 * (1 - distance / 28), start + 0.3);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    source.connect(filter); filter.connect(gain); gain.connect(context.destination);
+    foliageVoices.add(source);
+    source.onended = () => foliageVoices.delete(source);
+    source.start(start); source.stop(start + duration);
+  };
+
   const setMusicEnabled = async value => {
     if (value === musicEnabled) return musicEnabled;
     if (value && !context) throw new Error('Park audio is not supported in this browser.');
@@ -77,7 +102,9 @@ export function createParkAudio(context) {
       noteIndex = 0;
       playWelcomeChime();
       musicTimer = setInterval(() => {
-        playNote(THEME_NOTES[noteIndex % THEME_NOTES.length], context.currentTime + 0.03, 0.34, 0.009);
+        const nearby = paradeDistance < 30;
+        const notes = nearby ? PARADE_NOTES : THEME_NOTES;
+        playNote(notes[noteIndex % notes.length], context.currentTime + 0.03, 0.34, nearby ? 0.009 + 0.006 * (1 - paradeDistance / 30) : 0.009);
         noteIndex++;
       }, 420);
     } else {
@@ -136,6 +163,8 @@ export function createParkAudio(context) {
     announceRideChange,
     playRideCue,
     playDinosaurCall,
+    playFoliageRustle,
+    updateParadeMusic(distance) { paradeDistance = Number.isFinite(distance) && distance >= 0 ? distance : Infinity; },
     dispose() {
       musicEnabled = false;
       effectsEnabled = false;

@@ -1,5 +1,5 @@
 // Grid navigation: static obstacles (rides, booths, stations, hospital) + A* with line-of-sight smoothing.
-import { MEGASAURUS, RIDE_BARRIERS } from './public/activities.js';
+import { MEGASAURUS, PREHISTORIC_PARADE, RIDE_BARRIERS } from './public/activities.js';
 import { POND, TREES } from './public/nature-layout.js';
 import { MIDWAY_OBSTACLES } from './public/midway-layout.js';
 import { STATIONS } from './public/park-layout.js';
@@ -16,7 +16,7 @@ export const DEPOT = { x: -45, z: 45, name: 'Maintenance Depot' };
 
 export const OBSTACLES = [
   rect(MEGASAURUS.x, MEGASAURUS.z, 3, 1.2, -MEGASAURUS.yaw),
-  circle(22, -26, 6.5),                   // carousel
+  circle(PREHISTORIC_PARADE.x, PREHISTORIC_PARADE.z, PREHISTORIC_PARADE.radius),
   ...RIDE_BARRIERS.map(b => rect(b.x, b.z, b.length / 2, b.width / 2, 0)),
   rect(HOSPITAL.x, HOSPITAL.z, 5.5, 6.5, 0),
   rect(DEPOT.x, DEPOT.z, 4, 5, 0),

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { isPrivateArea, SECURITY_CAMERAS, SECURITY_DRONE_ROUTE } from './security-layout.js';
-import { RIDES } from './activities.js';
+import { PREHISTORIC_PARADE, RIDES } from './activities.js';
 
 function cameraProp(parent, name, x, y, z) {
   const body = new THREE.Mesh(
@@ -58,6 +58,7 @@ export function createParkCameras(scene, cabins, horses, aspect = 1) {
         const prop = cameraProp(seat, `rideCamera:${direction}`, ...position);
         prop.lookAt(seat.localToWorld(new THREE.Vector3(...target)));
       }
+
     }
     for (const [direction, [position, target]] of Object.entries(offsets)) {
       views.push({
@@ -67,6 +68,12 @@ export function createParkCameras(scene, cabins, horses, aspect = 1) {
       });
     }
   }
+
+  const overview = new THREE.PerspectiveCamera(60, aspect, 0.1, 150);
+  overview.position.set(PREHISTORIC_PARADE.x + 19, 13, PREHISTORIC_PARADE.z + 20);
+  overview.lookAt(PREHISTORIC_PARADE.x, 2, PREHISTORIC_PARADE.z);
+  scene.add(overview);
+  views.push({ id: 'carousel-overview', label: `${RIDES.carousel.label} – overview`, camera: overview });
 
   const drone = new THREE.Group();
   drone.name = 'securityPatrolDrone';

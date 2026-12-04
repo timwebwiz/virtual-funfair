@@ -24,13 +24,13 @@ function buildModels(runtime, script, kinds, validGroup, validColor, { maxGroup 
 
 export const buildWildlifeModels = (runtime, script) => buildModels(runtime, script, [0, 1, 2], (kind, group) => kind === 2 || group === 0, (_, color) => color >= 0 && color <= 5);
 export const buildParkDetails = (runtime, script) => {
-  const [grass, tree, water, avatar, wheel, carousel, mascotBody, mascotWing, entrance, foodTent, wheelCabin, dinosaur, prehistoricLandscape] = buildModels(
+  const [grass, tree, water, avatar, wheel, carousel, mascotBody, mascotWing, entrance, foodTent, wheelCabin, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, paradeFoliage, paradeLog, paradePlatform, paradeTent] = buildModels(
     runtime,
     script,
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-    (kind, group) => kind === 9 ? group <= 5 : kind === 10 ? group <= 1 : kind === 11 ? group <= 3 : group === 0,
-    (kind, color) => color >= 0 && color <= [2, 3, 1, 1, 1, 1, 1, 1, 2, 8, 3, 4, 5][kind],
-    { maxGroup: 5, maxScale: 10 }
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+    (kind, group) => kind === 9 ? group <= 5 : kind === 19 ? group >= 1 && group <= 4 : kind === 10 ? group <= 1 : kind === 11 ? group <= 3 : group === 0,
+    (kind, color) => color >= 0 && color <= [2, 3, 1, 1, 1, 1, 1, 1, 2, 8, 3, 4, 5, 3, 3, 3, 2, 1, 1, 3][kind],
+    { maxGroup: 5, maxScale: 10, maxCoordinate: 14 }
   );
   const cabinMotion = buildModels(
     runtime, script, Array.from({ length: 17 }, (_, i) => 100 + i),
@@ -42,7 +42,7 @@ export const buildParkDetails = (runtime, script) => {
   if (cabinMotion.some((angle, i) => Math.abs(angle + i * Math.PI / 8) > 0.001)) {
     throw new Error('AngelScript returned invalid cabin counter-rotation');
   }
-  return { grass, tree, water, avatar, wheel, carousel, mascot: { body: mascotBody, wing: mascotWing }, entrance, foodTent, wheelCabin, cabinMotion, dinosaur, prehistoricLandscape };
+  return { grass, tree, water, avatar, wheel, carousel, mascot: { body: mascotBody, wing: mascotWing }, entrance, foodTent, wheelCabin, cabinMotion, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, paradeFoliage, paradeLog, paradePlatform, paradeTent };
 };
 
 export async function loadWildlifeModels() {

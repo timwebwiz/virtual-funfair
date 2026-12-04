@@ -412,7 +412,32 @@ export function createMidwayAvenue(scene, date = new Date(), foodTentParts = nul
   for (let z = MIDWAY_AVENUE.north + 1.4; z < MIDWAY_AVENUE.south; z += 2.8) {
     box(scene, 8.55, 0.004, 0.035, joint, 0, 0.022, z);
   }
+  const glowEdge = () => new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.4 });
   for (const link of MIDWAY_LINKS) {
+    if (link.curve) {
+      const { x, z, radius, start, end } = link.curve;
+      // Rings are built in the XY plane and laid flat, which maps world angle a to ring angle -a.
+      const thetaStart = -Math.max(start, end), thetaLength = Math.abs(end - start);
+      const flat = (inner, outer, material, y) => {
+        const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 32, 1, thetaStart, thetaLength), material);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(x, y, z);
+        return mesh;
+      };
+      const path = flat(radius - link.width / 2, radius + link.width / 2, pavement, 0.01);
+      path.name = 'midwayRideConnection';
+      path.userData.stepFree = true;
+      scene.add(path);
+      const edges = new THREE.Group();
+      edges.name = 'midwayGlowRideConnectionEdges';
+      edges.userData.stepFree = true;
+      for (const side of [-1, 1]) {
+        const offset = side * (link.width / 2 - 0.08);
+        edges.add(flat(radius + offset - 0.0275, radius + offset + 0.0275, glowEdge(), 0.025));
+      }
+      scene.add(edges);
+      continue;
+    }
     const dx = link.to.x - link.from.x, dz = link.to.z - link.from.z;
     const path = box(
       scene,
@@ -428,10 +453,7 @@ export function createMidwayAvenue(scene, date = new Date(), foodTentParts = nul
     edges.rotation.y = path.rotation.y;
     edges.userData.stepFree = true;
     for (const side of [-1, 1]) {
-      const edge = new THREE.Mesh(
-        new THREE.BoxGeometry(Math.hypot(dx, dz), 0.008, 0.055),
-        new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.4 })
-      );
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(dx, dz), 0.008, 0.055), glowEdge());
       edge.position.z = side * (link.width / 2 - 0.08);
       edges.add(edge);
     }

@@ -6,8 +6,10 @@ import { createEyeReflections } from './eye-reflections.js';
 import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat, effectiveMood, IDLE_EMOTE, balanceFor, stumbleRate, slopeSpeed, cognitiveLoad, focusState } from './playerstate.js';
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
 import { detectDevice, pollGamepad, QualityGovernor, applyParkQuality } from './device.js';
-import { Needs, FACILITIES, RIDES, MEGASAURUS, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, scoreTiming, rideNameInSentence } from './activities.js';
+import { Needs, FACILITIES, RIDES, MEGASAURUS, PREHISTORIC_PARADE, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, scoreTiming, rideNameInSentence } from './activities.js';
 import { advanceMegasaurus, createMegasaurusCabin, createMegasaurusTheme } from './megasaurus.js';
+import { createPrehistoricParade } from './prehistoric-parade.js';
+import { paradeTravel } from './parade-motion.js';
 import { initArmband } from './armband.js';
 import { createNature } from './nature.js';
 import { createNatureEducation } from './nature-education.js';
@@ -90,7 +92,7 @@ function start(name, models) {
       $('parkEffectsToggle').textContent = `🔔 Ride sound effects: ${enabled ? 'On' : 'Off'}`;
       $('parkEffectsToggle').setAttribute('aria-pressed', String(enabled));
       $('parkAudioStatus').textContent = enabled
-        ? 'Ride sound effects and nearby Megasaurus dinosaur calls are on.'
+        ? 'Ride sound effects and nearby prehistoric wildlife and foliage sounds are on.'
         : 'Ride sound effects are off.';
     } catch (error) {
       console.error('Unable to change park sound effects:', error);
@@ -218,59 +220,12 @@ function start(name, models) {
   }
 
   const beacons = [-1, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), new THREE.MeshStandardMaterial({ color: '#ffb000', emissive: '#ffb000' })));
-  beacons[0].position.set(MEGASAURUS.x, 25, MEGASAURUS.z); beacons[1].position.set(22, 9.2, -26); beacons.forEach(b => { b.visible = false; scene.add(b); });
+  beacons[0].position.set(MEGASAURUS.x, 25, MEGASAURUS.z); beacons[1].position.set(PREHISTORIC_PARADE.x, 9.2, PREHISTORIC_PARADE.z); beacons.forEach(b => { b.visible = false; scene.add(b); });
 
-  // Carousel
-  const carousel = new THREE.Group(), horseRestraints = [], carouselLights = [];
-  if (parkDetails) addModelParts(carousel, parkDetails.carousel, [
-    new THREE.MeshStandardMaterial({ color: '#f3d16b', metalness: 0.5, roughness: 0.35 }),
-    new THREE.MeshStandardMaterial({ color: '#f9e1a3', roughness: 0.55 })
-  ], 'scriptedCarousel');
-  carousel.add(new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 0.4, 32), new THREE.MeshStandardMaterial({ color: PARK_BRAND.black, roughness: 1 })));
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(7, 3, 32), new THREE.MeshStandardMaterial({ color: PARK_BRAND.maroon }));
-  roof.position.y = 6; carousel.add(roof);
-  const carouselGlow = new THREE.Mesh(
-    new THREE.TorusGeometry(6.5, 0.075, 8, 48),
-    new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.1 })
-  );
-  carouselGlow.rotation.x = Math.PI / 2;
-  carouselGlow.position.y = 5.2;
-  carouselGlow.name = 'carouselGlowTrim';
-  carousel.add(carouselGlow);
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2;
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.1, roughness: 0.25 }));
-    bulb.position.set(Math.cos(a) * 5.7, 4.65, Math.sin(a) * 5.7); carousel.add(bulb); carouselLights.push(bulb);
-  }
-  const horses = [];
-  for (let i = 0; i < 8; i++) {
-    const a = i / 8 * Math.PI * 2;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 5), new THREE.MeshStandardMaterial({ color: PARK_BRAND.gold, metalness: 0.8 }));
-    pole.position.set(Math.cos(a) * 4, 2.7, Math.sin(a) * 4); carousel.add(pole);
-    const h = new THREE.Group(), horseMaterial = new THREE.MeshStandardMaterial({ color: PARK_BRAND_COLORS[i % PARK_BRAND_COLORS.length], roughness: 0.7 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.7, 1.25), horseMaterial);
-    body.position.y = 0.08; body.castShadow = true; h.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), horseMaterial);
-    head.position.set(0, 0.48, 0.62); head.castShadow = true; h.add(head);
-    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.12, 0.62), new THREE.MeshStandardMaterial({ color: '#6b3f2a', roughness: 0.9 }));
-    saddle.position.set(0, 0.49, -0.08); h.add(saddle);
-    const restraint = new THREE.Group();
-    restraint.position.set(0, 0.52, 0.12);
-    const lapBar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: '#d8dce2', metalness: 0.35, roughness: 0.5 }));
-    lapBar.position.z = 0.19; restraint.add(lapBar);
-    const lockIndicator = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshStandardMaterial({ color: '#ffb000', emissive: '#ffb000', emissiveIntensity: 0.6 }));
-    lockIndicator.position.set(0.28, 0, 0.18); restraint.add(lockIndicator);
-    restraint.userData.indicator = lockIndicator; restraint.rotation.x = -0.85; h.add(restraint); horseRestraints.push(restraint);
-    for (const x of [-0.22, 0.22]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.55, 8), horseMaterial);
-      leg.position.set(x, -0.43, 0); leg.castShadow = true; h.add(leg);
-      const stirrup = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 6, 12), new THREE.MeshStandardMaterial({ color: '#d4af37', metalness: 0.7 }));
-      stirrup.rotation.x = Math.PI / 2; stirrup.position.set(x * 1.35, -0.18, 0); h.add(stirrup);
-    }
-    h.position.set(Math.cos(a) * 4, 1.6, Math.sin(a) * 4); h.rotation.y = -a; h.castShadow = true; carousel.add(h); horses.push(h);
-  }
-  carousel.position.set(22, 0.2, -26); scene.add(carousel);
-  const parkCameras = createParkCameras(scene, cabins, horses, innerWidth / innerHeight);
+  const parade = createPrehistoricParade(scene, parkDetails, parkAudio.playDinosaurCall, parkAudio.playFoliageRustle);
+  const { carousel, seats: paradeSeats, restraints: paradeRestraints } = parade;
+  let paradeTargetAngle = null, paradeElapsed = 0;
+  const parkCameras = createParkCameras(scene, cabins, paradeSeats, innerWidth / innerHeight);
   addEventListener('resize', () => parkCameras.resize(innerWidth / innerHeight));
 
   // Booths with bunting
@@ -730,7 +685,9 @@ function start(name, models) {
       if (m.angles) {
         wheelTargetAngle = m.angles[0];
         if (!previousRideOperations.wheel) wheel.rotation.z = wheelTargetAngle;
-        carousel.rotation.y = m.angles[1];
+        paradeTargetAngle = m.angles[1];
+        paradeElapsed = rideOperations.carousel?.elapsed ?? 0;
+        if (!previousRideOperations.carousel) carousel.rotation.y = paradeTargetAngle;
       }
       $('cl').textContent = m.cl; {
         const names = [RIDES.wheel.label, RIDES.carousel.label], keys = ['wheel', 'carousel'];
@@ -1122,7 +1079,7 @@ function start(name, models) {
 
     wheelTargetAngle = advanceMegasaurus(wheel, cabins, wheelTargetAngle, rideOperations.wheel?.phase === 'running', dt, parkDetails?.cabinMotion);
     if (riding) {
-      const seat = riding === 'wheel' ? cabins[rideSeat] : horses[rideSeat];
+      const seat = riding === 'wheel' ? cabins[rideSeat] : paradeSeats[rideSeat];
       seat.getWorldPosition(me.position);
       me.position.y += riding === 'wheel' ? -0.5 : 0.4;
       vy = 0;
@@ -1227,7 +1184,18 @@ function start(name, models) {
     scene.background.lerp(target, 0.02); scene.fog.color.copy(scene.background);
     rain.visible = weather === 'rain' && lite < 2;
     if (rain.visible) { rain.position.set(me.position.x, 0, me.position.z); const p = rain.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) - dt * 18; if (y < 0) y = 30; p.setY(i, y); } p.needsUpdate = true; }
-    if (rideOperations.carousel?.phase === 'running') { carousel.rotation.y += dt * 0.5; horses.forEach((h, i) => h.position.y = 1.6 + Math.sin(t * 2 + i) * 0.4); }
+    if (paradeTargetAngle !== null) {
+      if (rideOperations.carousel?.phase === 'running') {
+        const distance = paradeTravel(paradeElapsed + dt) - paradeTravel(paradeElapsed);
+        paradeElapsed += dt;
+        paradeTargetAngle += distance;
+        carousel.rotation.y += distance;
+      }
+      const difference = Math.atan2(Math.sin(paradeTargetAngle - carousel.rotation.y), Math.cos(paradeTargetAngle - carousel.rotation.y));
+      carousel.rotation.y += difference * (1 - Math.exp(-4 * dt));
+    }
+    parade.update(t, me.position, rideOperations.carousel?.phase === 'running', lit * (weather === 'rain' ? 0.5 : 1), dev.reduceMotion);
+    parkAudio.updateParadeMusic(Math.hypot(me.position.x - PREHISTORIC_PARADE.x, me.position.z - PREHISTORIC_PARADE.z));
     const animateRestraints = (bars, operation, openAngle) => {
       const phase = operation?.phase || 'loading', occupied = new Set(operation?.seats || []), locked = new Set(operation?.lockedSeats || []);
       bars.forEach((bar, seat) => {
@@ -1239,9 +1207,8 @@ function start(name, models) {
       });
     };
     animateRestraints(cabinRestraints, rideOperations.wheel, -1.05);
-    animateRestraints(horseRestraints, rideOperations.carousel, -0.85);
+    animateRestraints(paradeRestraints, rideOperations.carousel, -0.85);
     wheelLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 1.1 + (rideOperations.wheel?.phase === 'running' && Math.sin(t * 5 + i) > 0 ? 0.7 : 0); });
-    carouselLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 1.1 + (rideOperations.carousel?.phase === 'running' && Math.sin(t * 7 + i) > 0 ? 0.7 : 0); });
     updateRideSafetyControls();
     [[beacons[0], rideFault[0]], [beacons[1], rideFault[1]]].forEach(([b, v]) => { b.visible = !!v; if (v) { b.material.color.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissive.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissiveIntensity = Math.sin(t * 8) > 0 ? 3 : 0.3; } });
     camera.position.lerp(new THREE.Vector3(me.position.x + Math.sin(camYaw) * camDist, me.position.y + 4.5 * camDist / 8 + 0.5, me.position.z + Math.cos(camYaw) * camDist), 0.15);

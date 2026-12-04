@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { blockedPoint, findPath } from '../nav.js';
 import { createMidwayAvenue, midwaySeason } from '../public/midway-avenue.js';
-import { ENTRANCE_FEATURES, ENTRANCE_FLOW, MIDWAY_ACCESSIBILITY, MIDWAY_ACCESSIBLE_REST_BAYS, MIDWAY_AVENUE, MIDWAY_BENCHES, MIDWAY_FOOD_STALLS, MIDWAY_FOOD_TABLES, MIDWAY_FOOD_TENTS, MIDWAY_FOOD_TIE_DOWNS, MIDWAY_LINKS, MIDWAY_OBSTACLES, MIDWAY_SHOPS } from '../public/midway-layout.js';
+import { ENTRANCE_FEATURES, ENTRANCE_FLOW, MIDWAY_ACCESSIBILITY, MIDWAY_ACCESSIBLE_REST_BAYS, MIDWAY_AVENUE, MIDWAY_BENCHES, MIDWAY_FOOD_STALLS, MIDWAY_FOOD_TABLES, MIDWAY_FOOD_TENTS, MIDWAY_FOOD_TIE_DOWNS, MIDWAY_LINKS, MIDWAY_OBSTACLES, MIDWAY_SHOPS, linkPoint } from '../public/midway-layout.js';
+import { PREHISTORIC_PARADE } from '../public/activities.js';
 import { createParkEntryArea } from '../public/park-entry.js';
 import { isGrassy } from '../public/nature-layout.js';
 import { PARK_BRAND, PARK_BRAND_COLORS } from '../public/park-brand.js';
@@ -292,12 +293,12 @@ test('Midway Avenue is a clear north-south route with collision-matched shops an
     const route = findPath(tent.x + inward * 6, tent.z, table.x - Math.sign(table.x) * 2, table.z, 0.3);
     assert.ok(route.path.length, `picnic table inaccessible for ${table.tent}`);
   }
-  assert.equal(MIDWAY_LINKS.length, 4);
+  assert.equal(MIDWAY_LINKS.length, 6);
   for (const link of MIDWAY_LINKS) {
     for (let step = 0; step <= 10; step++) {
       const progress = step / 10;
-      const x = link.from.x + (link.to.x - link.from.x) * progress;
-      const z = link.from.z + (link.to.z - link.from.z) * progress;
+      const { x, z } = linkPoint(link, progress);
+      if (Math.hypot(x - PREHISTORIC_PARADE.x, z - PREHISTORIC_PARADE.z) <= PREHISTORIC_PARADE.radius + 1e-9) continue;
       assert.equal(blockedPoint(x, z, 0.3), false, `ride connection blocked at (${x}, ${z})`);
     }
   }

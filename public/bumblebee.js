@@ -26,11 +26,22 @@ const fallbackFlower = [
   [0, 2, 0, 1.2, 0, 0.2, 0.18, 0.2, 0]
 ];
 
-// The speed envelope and its integral finish at rest and at an exact full turn.
-export function bumblebeeMotion(elapsed, cycle = 1) {
+function hermite(a, b, slopeA, slopeB, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * slopeA * 0.01 +
+    (-2 * t3 + 3 * t2) * b + (t3 - t2) * slopeB * 0.01;
+}
+
+export function bumblebeeMotion(elapsed, cycle = 1, samples = null) {
   const u = Math.max(0, Math.min(1, elapsed / BUMBLEBEE.cycleSeconds));
-  const speed = Math.sin(Math.PI * u) ** 2;
-  const travel = u - Math.sin(TWO_PI * u) / TWO_PI;
+  let travel = u ** 3 * (10 + u * (-15 + 6 * u));
+  let speed = 16 * u ** 2 * (1 - u) ** 2;
+  if (samples) {
+    const index = Math.min(99, Math.floor(u * 100)), t = u * 100 - index;
+    const a = samples[index], b = samples[index + 1];
+    travel = hermite(a[3], b[3], a[4] * 1.875, b[4] * 1.875, t);
+    speed = Math.max(0, hermite(a[4], b[4], a[8], b[8], t));
+  }
   const seed = cycle * 1.73;
   return {
     speed,
@@ -40,6 +51,33 @@ export function bumblebeeMotion(elapsed, cycle = 1) {
     tiltZ: speed * 0.12 * Math.sin(TWO_PI * 3 * u + seed * 0.7),
     spins: Array.from({ length: BUMBLEBEE.cars }, (_, i) =>
       TWO_PI * (i + 2) * travel + speed * 0.65 * Math.sin(TWO_PI * (i + 2.5) * u + seed + i))
+  };
+}
+
+export function createBumblebeeClock() {
+  let elapsed = 0, target = 0, phase = 'loading', cycle = 0;
+  return {
+    sync(operation) {
+      const nextPhase = operation?.phase ?? 'loading', nextCycle = operation?.cycle ?? 0;
+      if (nextPhase === 'running' && Number.isFinite(operation.elapsed)) {
+        target = THREE.MathUtils.clamp(operation.elapsed, 0, BUMBLEBEE.cycleSeconds);
+        if (phase !== 'running' || cycle !== nextCycle) elapsed = target;
+      } else if (nextPhase === 'unloading') {
+        elapsed = BUMBLEBEE.cycleSeconds;
+      } else if (nextPhase !== 'stopped') {
+        elapsed = 0;
+      }
+      phase = nextPhase;
+      cycle = nextCycle;
+    },
+    advance(dt) {
+      if (phase === 'running') {
+        target = Math.min(BUMBLEBEE.cycleSeconds, target + dt);
+        const correction = THREE.MathUtils.clamp((target - elapsed) * 2, -0.25, 0.25);
+        elapsed = Math.min(BUMBLEBEE.cycleSeconds, elapsed + dt * (1 + correction));
+      }
+      return elapsed;
+    }
   };
 }
 
@@ -125,8 +163,8 @@ export function createBumblebee(scene, details = null) {
     rimMaterial.emissiveIntensity = 1.1 + darkness * 0.9;
     lanterns.forEach(light => { light.intensity = 0.4 + darkness * 0.8; });
   };
-  const update = (elapsed, cycle, running) => {
-    const motion = bumblebeeMotion(running ? elapsed : 0, cycle);
+  const update = (elapsed, cycle) => {
+    const motion = bumblebeeMotion(elapsed, cycle, details?.beeMotion);
     tilt.rotation.set(motion.tiltX, 0, motion.tiltZ);
     platform.rotation.y = motion.angle;
     cars.forEach((car, i) => {

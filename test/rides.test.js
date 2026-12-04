@@ -173,6 +173,20 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const beeExit = await beeLeft;
   assert.deepEqual([beeExit.x, beeExit.z], [RIDES.bumblebee.x, RIDES.bumblebee.z]);
 
+  const spiderApproach = nextMessage(a, m => m.t === 'move' && m.x === RIDES.webSlinger.x && m.z === RIDES.webSlinger.z);
+  b.send(JSON.stringify({ t: 'move', x: RIDES.webSlinger.x, z: RIDES.webSlinger.z, ry: 0 }));
+  await spiderApproach;
+  const spiderBoard = nextMessage(b, m => m.t === 'ride' && m.ride === 'webSlinger');
+  b.send(JSON.stringify({ t: 'ride', ride: 'webSlinger' }));
+  assert.equal((await spiderBoard).seat, 0);
+  const spiderPosition = nextMessage(a, m => m.t === 'move' && m.x === -30.5 && m.z === -20);
+  b.send(JSON.stringify({ t: 'move', x: -30.5, y: 3, z: -20, s: { activity: 'ride' } }));
+  assert.equal((await spiderPosition).y, 3);
+  const spiderLeft = nextMessage(b, m => m.t === 'ride' && m.ride === null);
+  b.send(JSON.stringify({ t: 'ride', ride: null }));
+  const spiderExit = await spiderLeft;
+  assert.deepEqual([spiderExit.x, spiderExit.z], [RIDES.webSlinger.x, RIDES.webSlinger.z]);
+
   const carouselApproach = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === RIDES.carousel.x && m.z === RIDES.carousel.z);
   a.send(JSON.stringify({ t: 'move', x: RIDES.carousel.x, z: RIDES.carousel.z, ry: 0 }));
   await carouselApproach;

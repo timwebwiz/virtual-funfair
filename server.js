@@ -7,7 +7,7 @@ import { World } from './npc.js';
 import { OBSTACLES, blockedPoint } from './nav.js';
 import { PAD } from './stockroom.js';
 import { LANGS } from './culture.js';
-import { ACTIVITIES, RIDES, RIDE_CAPACITY, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, withinMegasaurusRide, withinPrehistoricParade, withinBumblebee, rideNameInSentence } from './public/activities.js';
+import { ACTIVITIES, RIDES, RIDE_CAPACITY, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, withinMegasaurusRide, withinPrehistoricParade, withinBumblebee, withinWebSlinger, rideNameInSentence } from './public/activities.js';
 import { createAccounts } from './accounts.js';
 import { PARK_AREAS } from './public/park-passes.js';
 import { createNewsletterHandler, notificationConfig, openNotificationStore, smtpTransport } from './newsletters.js';
@@ -218,7 +218,8 @@ wss.on('connection', (ws, req) => {
       }
       const onRide = p.ride === 'wheel' ? withinMegasaurusRide(nx, nz) :
         p.ride === 'carousel' ? withinPrehistoricParade(nx, nz) :
-        p.ride === 'bumblebee' ? withinBumblebee(nx, nz) : false;
+        p.ride === 'bumblebee' ? withinBumblebee(nx, nz) :
+        p.ride === 'webSlinger' ? withinWebSlinger(nx, nz) : false;
       const rideAccess = !inRidePerimeter({ x: nx, z: nz }) || nearRideEntrance({ x: nx, z: nz });
       if (canMove && (onRide || (!p.ride && !blockedPoint(nx, nz, 0.3) && rideAccess))) {
         p.x = nx; p.z = nz;

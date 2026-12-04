@@ -10,8 +10,10 @@ export const FACILITIES = [
 export const MEGASAURUS = Object.freeze({ x: -28, z: -52, height: 12, radius: 10, yaw: Math.PI / 4, cabinOffset: 1.75, entranceZ: -41 });
 export const PREHISTORIC_PARADE = Object.freeze({ x: 24, z: -29, radius: 10.5, halfWidth: 12.5, entranceZ: -14.5, seatRadius: 7 });
 export const BUMBLEBEE = Object.freeze({ x: 42, z: 0, radius: 9.5, halfWidth: 11, entranceZ: 13, cars: 3, seatsPerCar: 8, cycleSeconds: 48 });
+export const WEB_SLINGER = Object.freeze({ x: -37, z: -20, radius: 9.5, halfWidth: 11, entranceZ: -7, cars: 8, seatsPerCar: 2, cycleSeconds: 56 });
 export const withinPrehistoricParade = (x, z) => Math.hypot(x - PREHISTORIC_PARADE.x, z - PREHISTORIC_PARADE.z) <= PREHISTORIC_PARADE.radius;
 export const withinBumblebee = (x, z) => Math.hypot(x - BUMBLEBEE.x, z - BUMBLEBEE.z) <= BUMBLEBEE.radius;
+export const withinWebSlinger = (x, z) => Math.hypot(x - WEB_SLINGER.x, z - WEB_SLINGER.z) <= WEB_SLINGER.radius;
 export function withinMegasaurusRide(x, z) {
   const dx = x - MEGASAURUS.x, dz = z - MEGASAURUS.z;
   const c = Math.cos(MEGASAURUS.yaw), s = Math.sin(MEGASAURUS.yaw);
@@ -20,10 +22,11 @@ export function withinMegasaurusRide(x, z) {
 export const RIDES = {
   wheel: { label: 'The Megasaurus', theme: 'A scenic prehistoric panorama', themeColor: '#e63946', ticketCost: 5, x: MEGASAURUS.x, z: MEGASAURUS.entranceZ },
   carousel: { label: 'The Prehistoric Parade', theme: 'Herbivorous dinosaurs in a prehistoric forest', themeColor: '#6f9b49', ticketCost: 5, x: PREHISTORIC_PARADE.x, z: PREHISTORIC_PARADE.entranceZ },
-  bumblebee: { label: 'Flight of the Bumblebee', theme: 'A springtime spinning adventure', themeColor: '#e7aa38', ticketCost: 5, x: BUMBLEBEE.x, z: BUMBLEBEE.entranceZ }
+  bumblebee: { label: 'Flight of the Bumblebee', theme: 'A springtime spinning adventure', themeColor: '#e7aa38', ticketCost: 5, x: BUMBLEBEE.x, z: BUMBLEBEE.entranceZ },
+  webSlinger: { label: 'The Web Slinger', theme: 'A spider-themed spinning adventure', themeColor: '#984ed1', ticketCost: 5, x: WEB_SLINGER.x, z: WEB_SLINGER.entranceZ }
 };
-export const RIDE_CAPACITY = Object.freeze({ wheel: 12, carousel: 8, bumblebee: BUMBLEBEE.cars * BUMBLEBEE.seatsPerCar });
-export const RIDE_APPROACHES = Object.entries({ wheel: 3, carousel: 2, bumblebee: 2 }).map(([ride, depth]) => ({
+export const RIDE_CAPACITY = Object.freeze({ wheel: 12, carousel: 8, bumblebee: BUMBLEBEE.cars * BUMBLEBEE.seatsPerCar, webSlinger: WEB_SLINGER.cars * WEB_SLINGER.seatsPerCar });
+export const RIDE_APPROACHES = Object.entries({ wheel: 3, carousel: 2, bumblebee: 2, webSlinger: 2 }).map(([ride, depth]) => ({
   ride, x: RIDES[ride].x, z: RIDES[ride].z, depth, width: 3.6, rampDepth: 0.55
 }));
 export const onRideApproach = (x, z) => RIDE_APPROACHES.some(approach =>
@@ -35,7 +38,8 @@ export const rideNameInSentence = ride => ride.label.startsWith('The ') ? ride.l
 export const RIDE_PERIMETERS = [
   { ride: 'wheel', x: MEGASAURUS.x, z: MEGASAURUS.z, halfWidth: 11, halfDepth: 11, gateHalfWidth: 2 },
   { ride: 'carousel', x: PREHISTORIC_PARADE.x, z: PREHISTORIC_PARADE.z, halfWidth: PREHISTORIC_PARADE.halfWidth, halfDepth: PREHISTORIC_PARADE.halfWidth, gateHalfWidth: 2 },
-  { ride: 'bumblebee', x: BUMBLEBEE.x, z: BUMBLEBEE.z, halfWidth: BUMBLEBEE.halfWidth, halfDepth: BUMBLEBEE.halfWidth, gateHalfWidth: 2 }
+  { ride: 'bumblebee', x: BUMBLEBEE.x, z: BUMBLEBEE.z, halfWidth: BUMBLEBEE.halfWidth, halfDepth: BUMBLEBEE.halfWidth, gateHalfWidth: 2 },
+  { ride: 'webSlinger', x: WEB_SLINGER.x, z: WEB_SLINGER.z, halfWidth: WEB_SLINGER.halfWidth, halfDepth: WEB_SLINGER.halfWidth, gateHalfWidth: 2 }
 ];
 export const RIDE_BARRIERS = RIDE_PERIMETERS.flatMap(({ ride, x, z, halfWidth, halfDepth, gateHalfWidth }) => {
   const frontZ = z + halfDepth;

@@ -262,6 +262,49 @@ void build(int kind) {
     part(2, 1, -9.007, 3.75, 5.200, 0.14, 7.5, 0.14, 0);
     part(2, 1, -5.200, 3.75, 9.007, 0.14, 7.5, 0.14, 0);
     part(3, 1, 0, 13.9, 0, 0.45, 0.45, 0.45, 0);
+  } else if (kind == 22) {
+    // Spider body and face.
+    part(0, 0, 0, 0, -0.5, 2.2, 1.15, 2.5, 0);
+    part(0, 1, 0, 0.15, 1.55, 1.35, 0.85, 1.25, 0);
+    for (int i = -2; i <= 2; i++)
+      part(0, 2, i * 0.42, 0.55, 2.42, 0.14, 0.14, 0.12, 0);
+    for (int side = -1; side <= 1; side += 2)
+      part(0, 2, side * 0.75, -0.35, 2.35, 0.12, 0.45, 0.12, side * 0.35);
+  } else if (kind == 23) {
+    // One jointed radial leg, extending along the local X axis.
+    part(0, 0, 2.0, 0.45, 0, 2.0, 0.22, 0.22, 0.15);
+    part(0, 1, 4.7, 0.25, 0, 2.7, 0.18, 0.18, -0.14);
+    part(0, 2, 4.0, 0.72, 0, 0.35, 0.35, 0.35, 0);
+  } else if (kind == 24) {
+    // Oval open-topped car and raised sides.
+    part(0, 0, 0, -0.15, 0, 1.3, 0.38, 0.95, 0);
+    part(0, 1, 0, 0.18, -0.75, 1.1, 0.5, 0.18, 0);
+    part(0, 1, -1.05, 0.15, 0, 0.18, 0.42, 0.65, 0);
+    part(0, 1, 1.05, 0.15, 0, 0.18, 0.42, 0.65, 0);
+  } else if (kind == 25) {
+    // Small animatronic spider.
+    part(0, 0, 0, 0.18, 0, 0.3, 0.18, 0.36, 0);
+    part(0, 1, 0, 0.18, 0.32, 0.2, 0.14, 0.2, 0);
+    for (int side = -1; side <= 1; side += 2)
+      for (int leg = 0; leg < 4; leg++)
+        part(0, 0, side * 0.32, 0.12, -0.24 + leg * 0.16, 0.36, 0.045, 0.045, side * -0.2);
+  } else if (kind == 26) {
+    // Smooth displacement and speed envelope samples for one synchronized cycle.
+    for (int i = 0; i <= 100; i++) {
+      float u = i / 100.0;
+      float travel = u * u * u * (10.0 + u * (-15.0 + 6.0 * u));
+      float speed = 16.0 * u * u * (1.0 - u) * (1.0 - u);
+      part(0, 0, u, travel, speed, 1, 1, 1, 0);
+    }
+  } else if (kind == 27) {
+    // Bumblebee's eased travel, normalized speed and speed derivative.
+    for (int i = 0; i <= 100; i++) {
+      float u = i / 100.0;
+      float travel = u * u * u * (10.0 + u * (-15.0 + 6.0 * u));
+      float speed = 16.0 * u * u * (1.0 - u) * (1.0 - u);
+      float speedSlope = 32.0 * u * (1.0 - u) * (1.0 - 2.0 * u);
+      part(0, 0, u, travel, speed, 1, 1, 1, speedSlope);
+    }
   } else if (kind >= 100 && kind <= 116) {
     // Counter-rotation samples keep the hanging capsule level as the wheel turns.
     float angle = (kind - 100) * 0.3926990817;

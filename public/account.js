@@ -31,6 +31,8 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
   const accountUI = () => {
     $('accountForm').hidden = !!email;
     $('accountLogout').hidden = !email;
+    $('profileAccountControlsGuest').hidden = !!email;
+    $('profileAccountControlsSignedIn').hidden = !email;
     providerPrompt.textContent = email ? 'Link a sign-in provider to this account:' : 'Or sign in with:';
     for (const link of providerLinks.querySelectorAll('a')) {
       link.href = `/auth/${link.dataset.provider}${email ? '/link' : ''}`;
@@ -87,6 +89,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
   async function adopt(data) {
     if (email && email !== data.email) replace(null);
     generation++; pending = null; email = data.email; accountLabel = data.accountLabel; accountUI();
+    $('deleteAccountStatus').textContent = '';
     onAccountChange(true);
     if (data.state) useServer(data);
     else {
@@ -168,8 +171,23 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
       await request('/api/logout', { method: 'POST' });
       onAccountChange(false);
       generation++; email = null; accountLabel = null; pending = null; accountUI(); replace(null); status('Signed out. Anonymous armband restored.');
+      $('deleteAccountStatus').textContent = '';
     } catch (error) { status(error.message); }
     finally { busy = false; }
+  };
+  $('deleteAccountForm').onsubmit = async event => {
+    event.preventDefault();
+    if (busy || !email) return;
+    busy = true;
+    $('deleteAccountStatus').textContent = '';
+    try {
+      await request('/api/account/delete', { method: 'POST', body: JSON.stringify({ email, confirmation: $('deleteConfirmation').value }) });
+      generation++; email = null; accountLabel = null; pending = null;
+      onAccountChange(false); accountUI(); replace(null);
+      status('Account deleted. Browser-only guest data remains on this device.');
+      $('deleteAccountStatus').textContent = 'Account deleted. Browser-only guest data remains on this device.';
+    } catch (error) { $('deleteAccountStatus').textContent = error.message; }
+    finally { $('deleteConfirmation').value = ''; busy = false; }
   };
   document.querySelectorAll('[data-checkout]').forEach(button => {
     button.onclick = async () => {

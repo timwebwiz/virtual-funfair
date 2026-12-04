@@ -1,4 +1,5 @@
 import { FACILITIES, RIDES } from './activities.js';
+import { LEVELS } from './playerstate.js';
 import { initAccount } from './account.js';
 
 export const PLACES = [
@@ -11,6 +12,7 @@ const MOODS = ['neutral', 'happy', 'excited', 'surprised', 'sad', 'angry', 'tire
 const place = id => PLACES.find(p => p.id === id);
 const CATEGORIES = ['itinerary', 'feedback', 'park', 'wellness'];
 const PRIORITIES = ['low', 'normal', 'high'];
+const PROFILE_BACKGROUNDS = ['fireworks', 'sunset', 'garden', 'starlight'];
 const WELLNESS_DEFAULTS = { steps: 5000, calories: 200, activeMinutes: 30 };
 const WELLNESS_LIMITS = { steps: [100, 100000], calories: [10, 5000], activeMinutes: [1, 1440] };
 const minutes = time => {
@@ -224,7 +226,7 @@ export function recommendation({ needs, interest, faults, favorite }) {
   return faults.every(Boolean) ? 'Both rides are closed; try a plaza game.' : `Try the open ${faults[0] ? RIDES.carousel.label : RIDES.wheel.label}.`;
 }
 
-export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea, onAccountChange }) {
+export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea, customize, onAccountChange }) {
   const $ = id => document.getElementById(id);
   let saved;
   try { saved = JSON.parse(localStorage.getItem('vf-armband') || '{}'); } catch { saved = {}; }
@@ -238,6 +240,35 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
   const save = () => account ? account.save() : anonymousSave();
   const text = (id, value) => { $(id).textContent = value; };
   const panel = $('armband');
+  let theme = 'dark', profileBackground = 'fireworks';
+  try {
+    if (['dark', 'light'].includes(localStorage.getItem('vf-theme'))) theme = localStorage.getItem('vf-theme');
+    if (PROFILE_BACKGROUNDS.includes(localStorage.getItem('vf-profile-background'))) profileBackground = localStorage.getItem('vf-profile-background');
+  } catch {}
+  const applyTheme = () => {
+    document.documentElement.dataset.theme = theme;
+    $('themeToggle').textContent = `Use ${theme === 'dark' ? 'light' : 'dark'} mode`;
+    $('themeToggle').setAttribute('aria-pressed', String(theme === 'light'));
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = theme === 'light' ? '#fffaf0' : '#171316';
+  };
+  $('profileBackground').value = profileBackground;
+  $('profileHome').dataset.profileBackground = profileBackground;
+  applyTheme();
+  $('profileBackground').onchange = event => {
+    profileBackground = PROFILE_BACKGROUNDS.includes(event.target.value) ? event.target.value : 'fireworks';
+    $('profileHome').dataset.profileBackground = profileBackground;
+    try { localStorage.setItem('vf-profile-background', profileBackground); } catch {}
+  };
+  $('themeToggle').onclick = () => {
+    theme = theme === 'dark' ? 'light' : 'dark';
+    applyTheme();
+    try { localStorage.setItem('vf-theme', theme); } catch {}
+  };
+  $('profileCustomize').onclick = () => customize?.();
+  panel.querySelectorAll('[data-profile-target]').forEach(button => {
+    button.onclick = () => document.getElementById(button.dataset.profileTarget)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
   let lastPosition = null, lastWellnessAt = performance.now(), demoPulse = 72, lastWellnessAdvice = '', moodSelectionDirty = false;
   for (const p of PLACES) {
     const option = document.createElement('option'); option.value = p.id; option.textContent = p.label;
@@ -448,6 +479,15 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
   };
   const render = () => {
     const s = getState();
+    const playerAvatar = s.avatar || {};
+    text('profileName', s.name || 'Guest');
+    text('profileLevel', `${LEVELS[playerAvatar.level] || 'Novice'} · ${playerAvatar.mood || 'neutral'}`);
+    text('profileStatus', `${s.connected ? 'Connected to the park' : 'Park connection unavailable'} · ${s.activity ? s.activity[0].toUpperCase() + s.activity.slice(1) : 'Exploring'}`);
+    $('profilePortrait').style.setProperty('--portrait-skin', playerAvatar.skin || '#d49a73');
+    $('profilePortrait').style.setProperty('--portrait-shirt', playerAvatar.shirt || '#76233b');
+    text('profileXp', `${Math.floor(s.xp)} XP`);
+    text('profileAchievement', `${state.stamps.length} / ${HUNT.length}${state.stamps.length === HUNT.length ? ' · Explorer!' : ''}`);
+    text('profileRecent', state.history[0] || 'No recent activity');
     if (!moodSelectionDirty) $('armbandMood').value = state.avatarMood;
     text('armbandRides', Object.entries(RIDES).map(([id, p], i) => `${p.label}: ${s.connected ? (s.faults[i] ? 'Closed' : 'Open') : 'Status unavailable'} · wait: not simulated`).join(' | '));
     text('armbandRecommend', `Recommendation: ${recommendation({ ...s, favorite: state.favorite })}`);

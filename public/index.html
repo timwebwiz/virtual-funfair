@@ -9,17 +9,18 @@
 <link rel="apple-touch-icon" href="/app-icon-192.png">
 <script type="importmap">{"imports":{"three":"/three/build/three.module.js"}}</script>
 <style>
- :root{--park-black:#171316;--park-maroon:#76233b;--park-gold:#e4b64f;--park-cream:#fff1cf}
- body{margin:0;overflow:hidden;font-family:system-ui,sans-serif;background:var(--park-black);color:#fff}
+ :root{--park-black:#171316;--park-maroon:#76233b;--park-gold:#e4b64f;--park-cream:#fff1cf;--ui-background:#171316;--ui-raised:#211b1e;--ui-text:#fff;--ui-muted:#e3d8dc}
+ :root[data-theme="light"]{--ui-background:#fffaf0;--ui-raised:#fff;--ui-text:#271c20;--ui-muted:#5b4b50}
+ body{margin:0;overflow:hidden;font-family:system-ui,sans-serif;background:var(--ui-background);color:var(--ui-text)}
  #ui{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 20%,#76233b 0%,var(--park-black) 75%)}
- .card{background:#171316ed;border:2px solid var(--park-gold);padding:24px;border-radius:16px;text-align:center;max-width:360px;max-height:90vh;overflow:auto;box-shadow:0 12px 48px #0009}
+ .card{background:var(--ui-background);border:2px solid var(--park-gold);padding:24px;border-radius:16px;text-align:center;max-width:360px;max-height:90vh;overflow:auto;box-shadow:0 12px 48px #0009}
  .card h1{color:var(--park-gold);font-size:clamp(1.45rem,6vw,2rem);text-shadow:0 2px 12px #76233b}
  .park-logo{display:block;width:min(100%,520px);height:auto;margin:0 auto 12px}
  button,input{font-size:16px;padding:10px;margin:6px;border-radius:8px;border:0}
  button{background:var(--park-gold);color:var(--park-black);font-weight:700;cursor:pointer}
  button:hover{background:var(--park-cream)}
  #custom{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:#000b;z-index:5;overflow:auto}
- #custom .panel{display:flex;gap:16px;background:var(--park-black);border:2px solid var(--park-gold);padding:18px;border-radius:16px;max-width:620px;flex-wrap:wrap;justify-content:center;max-height:96vh;overflow:auto}
+ #custom .panel{display:flex;gap:16px;background:var(--ui-background);border:2px solid var(--park-gold);padding:18px;border-radius:16px;max-width:620px;flex-wrap:wrap;justify-content:center;max-height:96vh;overflow:auto}
  #fields{display:flex;flex-direction:column;gap:4px;min-width:240px}
  .row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px}
  .row input,.row select{margin:0;padding:4px;width:110px;font-size:14px}
@@ -44,7 +45,7 @@
  #rideSafetyTitle{display:block;margin:2px 0 6px}
  #nub{position:absolute;width:50px;height:50px;border-radius:50%;background:#fff8;left:35px;top:35px}
  #activities{position:fixed;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:4}
- #activityPanel,#challenge{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--park-black);border:1px solid var(--park-gold);padding:16px;border-radius:12px;max-width:90vw;max-height:85vh;overflow:auto;text-align:center}
+ #activityPanel,#challenge{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--ui-background);border:1px solid var(--park-gold);padding:16px;border-radius:12px;max-width:90vw;max-height:85vh;overflow:auto;text-align:center}
  #activityPanel button{padding:7px;margin:3px}
  #challenge meter{width:200px}
  #armbandButton{position:fixed;right:116px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:4;display:none}
@@ -60,7 +61,7 @@
  #parkAudioControls button{font-size:12px;padding:6px;margin:2px}
  #parkAudioStatus{display:block;color:var(--park-cream);padding:2px 4px}
  #armbandLogo{display:block;width:min(100%,520px);height:auto;margin:8px auto 16px}
- #armband{display:none;position:fixed;inset:5vh 5vw;z-index:7;background:var(--park-black);border:2px solid var(--park-gold);border-radius:16px;padding:16px;overflow:auto;max-width:800px;margin:auto;box-shadow:0 4px 30px #000b}
+ #armband{display:none;position:fixed;inset:5vh 5vw;z-index:7;background:var(--ui-background);color:var(--ui-text);border:2px solid var(--park-gold);border-radius:16px;padding:16px;overflow:auto;max-width:800px;margin:auto;box-shadow:0 4px 30px #000b}
  #armband.open{display:block}
  #armband h2,#armband h3{margin:8px 0}
  #armband p{margin:6px 0}
@@ -68,6 +69,28 @@
  #armband section{background:#ffffff10;border-radius:10px;padding:10px}
  #armband button,#armband input,#armband select{font-size:14px;padding:7px;margin:3px}
  #armband input{max-width:170px}
+ #armband input,#armband select,#armband textarea{background:var(--ui-raised);color:var(--ui-text);border:1px solid #9a858c}
+ #armband .profile-card{padding:16px;background:var(--ui-raised)}
+ #profileHome[data-profile-background="fireworks"]{background:radial-gradient(ellipse at 85% 5%,#a34761 0,transparent 45%),linear-gradient(120deg,#171316,#76233b)}
+ #profileHome[data-profile-background="sunset"]{background:linear-gradient(130deg,#5b3045,#c66b43 58%,#f1bd61)}
+ #profileHome[data-profile-background="garden"]{background:radial-gradient(ellipse at 85% 0,#73a978 0,transparent 45%),linear-gradient(130deg,#183d38,#287062)}
+ #profileHome[data-profile-background="starlight"]{background:radial-gradient(ellipse at 80% 0,#6a6ba7 0,transparent 42%),linear-gradient(130deg,#171c3a,#453663)}
+ #profileHome{color:#fff}
+ .profile-top{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+ .profile-portrait{--portrait-skin:#d49a73;--portrait-shirt:#76233b;width:76px;height:76px;flex:none;position:relative;border-radius:50%;background:#0005;border:2px solid var(--park-gold);overflow:hidden}
+ .profile-portrait .portrait-head{position:absolute;left:26px;top:13px;width:25px;height:29px;border-radius:45% 45% 48% 48%;background:var(--portrait-skin);border-top:7px solid #302124}
+ .profile-portrait .portrait-body{position:absolute;left:14px;top:44px;width:48px;height:39px;border-radius:45% 45% 0 0;background:var(--portrait-shirt)}
+ .profile-identity{flex:1;min-width:190px}
+ .profile-identity h3{font-size:1.35rem}
+ .profile-eyebrow,.profile-summary span{font-size:.8rem;color:var(--ui-muted);letter-spacing:.04em}
+ .profile-settings,.profile-shortcuts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:12px}
+ .profile-settings label{display:flex;align-items:center;gap:4px}
+ .profile-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:12px}
+ .profile-summary>div{display:flex;flex-direction:column;gap:3px;background:#0002;border-radius:8px;padding:9px}
+ .profile-shortcuts button{flex:1}
+ :root[data-theme="light"] #armband section:not(.profile-card){background:#271c2010}
+ :root[data-theme="light"] #armband .arm-row{border-color:#271c2033}
+ :root[data-theme="light"] #armband input,:root[data-theme="light"] #armband select,:root[data-theme="light"] #armband textarea{border-color:#8c777d}
  #armbandMap{width:100%;height:auto;background:#243456;border-radius:8px}
  #armband .notice{color:#ffe49a}
  #armband .arm-wide{grid-column:1/-1}
@@ -140,6 +163,46 @@
  <img id="armbandLogo" src="/park-logo.svg" alt="Virtual Funfair Amusement Park — Let's Get This Party Started!">
  <p class="notice">Game simulation only: no real-world tracking or emergency response. Reports below are saved for operator review, not immediate assistance. For a real emergency, contact local emergency services. Virtual purchases use Stripe Checkout.</p>
  <div class="arm-grid">
+  <section class="arm-wide profile-card" id="profileHome" data-profile-background="fireworks" aria-label="Player profile overview">
+   <div class="profile-top">
+    <div class="profile-portrait" id="profilePortrait" aria-hidden="true"><span class="portrait-head"></span><span class="portrait-body"></span></div>
+    <div class="profile-identity"><span class="profile-eyebrow">PLAYER PROFILE</span><h3 id="profileName">Guest</h3><p id="profileLevel"></p><p id="profileStatus" aria-live="polite"></p><button id="profileCustomize" type="button">Customize avatar</button></div>
+   </div>
+   <div class="profile-settings">
+    <label for="profileBackground">Profile background
+     <select id="profileBackground"><option value="fireworks">Funfair fireworks</option><option value="sunset">Carnival sunset</option><option value="garden">Garden lights</option><option value="starlight">Starlight</option></select>
+    </label>
+    <button id="themeToggle" type="button" aria-pressed="false">Use light mode</button>
+   </div>
+   <div class="profile-summary" aria-label="Player progress">
+    <div><strong id="profileXp">0 XP</strong><span>Experience</span></div>
+    <div><strong id="profileAchievement">0 / 3</strong><span>Hunt stamps</span></div>
+    <div><strong id="profileRecent">No recent activity</strong><span>Latest activity</span></div>
+   </div>
+   <nav class="profile-shortcuts" aria-label="Profile shortcuts">
+    <button type="button" data-profile-target="socialSection">Friends &amp; chat</button>
+    <button type="button" data-profile-target="activitySection">Achievements &amp; history</button>
+    <button type="button" data-profile-target="inventorySection">Token wallet</button>
+    <button type="button" data-profile-target="passesSection">Park passes</button>
+    <button type="button" data-profile-target="eventsSection">Park events</button>
+    <button type="button" data-profile-target="notificationSection">Notifications</button>
+   </nav>
+  </section>
+  <section class="arm-wide" id="profileAccountControls">
+   <h3>Account deletion</h3>
+   <p id="profileAccountControlsGuest">Sign in to delete your account.</p>
+   <div id="profileAccountControlsSignedIn" hidden>
+    <details>
+     <summary>Delete account</summary>
+     <p>This permanently removes account sign-in, synced profile, balances and passes. Transaction records and redacted moderation records remain under a de-identified account for reconciliation and safety. Existing checkout sessions must be closed first. Browser-only guest data is not deleted. Deletion cannot be undone.</p>
+     <form id="deleteAccountForm">
+      <label>Type DELETE to confirm <input id="deleteConfirmation" autocomplete="off" required></label>
+      <button type="submit">Permanently delete account</button>
+     </form>
+    </details>
+   </div>
+   <p id="deleteAccountStatus" role="status"></p>
+  </section>
   <section class="arm-wide"><h3>Park rules and reporting</h3><ol data-park-rules></ol>
    <p>Rule violations may lead to warnings, temporary suspensions or permanent account bans after human review. Automated warnings currently cover only explicitly dropping litter. Account bans do not identify anonymous guests.</p>
    <form id="parkReportForm"><label>Player involved (optional) <select id="parkReportSubject"><option value="">General concern</option></select></label><br>
@@ -148,13 +211,13 @@
    <p>Reports are stored for operator review; no immediate response is guaranteed. Avoid sharing sensitive personal information.</p><p id="parkReportStatus" role="status"></p>
   </section>
   <section><h3>Rides &amp; events</h3><div id="armbandRides"></div><p>Events: Target and ball timing games are available at their plaza facilities. Funfair Flamingo parades and stage performances recur locally.</p><p id="armbandRecommend"></p></section>
-  <section><h3>Park hours &amp; updates</h3><p>Sunday–Thursday: 8:00 am–7:00 pm<br>Friday–Saturday: 7:00 am–11:00 pm Mountain Time</p><p data-park-hours-status>Checking operating hours…</p><div data-park-notices>Checking park notices…</div><form data-newsletter-form><label>Email park updates <input type="email" name="email" required maxlength="254" autocomplete="email"></label><button type="submit">Subscribe</button><p data-newsletter-status role="status"></p></form><p>Confirm by email; unsubscribe using the link in an update.</p></section>
+  <section id="eventsSection"><h3>Park hours &amp; updates</h3><p>Sunday–Thursday: 8:00 am–7:00 pm<br>Friday–Saturday: 7:00 am–11:00 pm Mountain Time</p><p data-park-hours-status>Checking operating hours…</p><div data-park-notices>Checking park notices…</div><form data-newsletter-form><label>Email park updates <input type="email" name="email" required maxlength="254" autocomplete="email"></label><button type="submit">Subscribe</button><p data-newsletter-status role="status"></p></form><p>Confirm by email; unsubscribe using the link in an update.</p></section>
   <section><h3>Your park map</h3><p>Approximate game coordinates; not navigation or real-world location.</p><svg id="armbandMap" viewBox="0 0 200 200" role="img" aria-label="Map of in-game rides, facilities and your avatar"></svg><div id="armbandPlaces"></div>
    <label>Favorite place <select id="armbandFavorite"></select></label></section>
-  <section><h3>Account &amp; virtual purchases</h3><p id="accountStatus" aria-live="polite">Checking account…</p><form id="accountForm"><label>Email <input id="accountEmail" type="email" autocomplete="email" required maxlength="254"></label><label>Password <input id="accountPassword" type="password" autocomplete="current-password" required minlength="10" maxlength="1024"></label><button type="submit">Sign in</button><button type="button" id="accountRegister">Register</button></form><button id="accountLogout" hidden>Sign out</button><p id="tokenBalance">Sign in to see your token balance.</p><p id="ticketBalance">Sign in to see your ticket balance.</p><label>Exchange tokens for tickets <input id="exchangeTicketAmount" type="number" min="1" step="1" value="1"></label><button id="exchangeTokens" disabled>Exchange (20 tokens per ticket)</button><p id="exchangeStatus" aria-live="polite"></p><p id="dailyRewardStatus" aria-live="polite">Sign in to track daily rewards.</p><button data-checkout="tokens_200_usd_500" disabled>Buy 200 virtual tokens for $5.00 USD</button><button data-checkout="tickets_10_usd_500" disabled>Buy 10 virtual tickets for $5.00 USD</button><button data-checkout="tickets_50_usd_2000" disabled>Buy 50 virtual tickets for $20.00 USD</button><button data-checkout="tickets_100_usd_3500" disabled>Buy 100 virtual tickets for $35.00 USD</button><p>Every player starts with 100 tokens and 100 tickets. Tokens and tickets are virtual, not admission or physical park goods. Full park day passes cost 400 tokens or 20 tickets.</p><p id="checkoutStatus" aria-live="polite"></p></section>
-  <section><h3>Park day passes</h3><p id="passInventory">Guest inventory: 1 full-day pass and 1 area-day pass.</p><label>Park area <select id="passArea"><option value="midway">Midway</option><option value="downtown">Downtown</option><option value="winter-wonderland">Winter Wonderland</option><option value="beachside">Beachside</option><option value="home-on-the-range">Home on the Range</option><option value="reach-for-the-stars">Reach for the Stars</option></select></label><p><button data-pass-buy="full:tickets" disabled>Buy Full Park Day pass (20 tickets)</button><button data-pass-buy="full:tokens" disabled>(400 tokens)</button></p><p><button data-pass-buy="area:tickets" disabled>Buy Park Area Day pass (10 tickets)</button><button data-pass-buy="area:tokens" disabled>(200 tokens)</button></p><button id="travelParkArea">Visit selected area</button><p id="passCurrentArea">Choose a destination to use a day pass.</p><p id="passStatus" aria-live="polite"></p><p>Each player starts with one pass of each type. Passes start their 24-hour validity on first use; unredeemed passes remain in inventory. Full passes cover all areas; area passes cover the selected destination.</p></section>
+  <section id="inventorySection"><h3>Account &amp; virtual purchases</h3><p id="accountStatus" aria-live="polite">Checking account…</p><form id="accountForm"><label>Email <input id="accountEmail" type="email" autocomplete="email" required maxlength="254"></label><label>Password <input id="accountPassword" type="password" autocomplete="current-password" required minlength="10" maxlength="1024"></label><button type="submit">Sign in</button><button type="button" id="accountRegister">Register</button></form><button id="accountLogout" hidden>Sign out</button><p id="tokenBalance">Sign in to see your token balance.</p><p id="ticketBalance">Sign in to see your ticket balance.</p><label>Exchange tokens for tickets <input id="exchangeTicketAmount" type="number" min="1" step="1" value="1"></label><button id="exchangeTokens" disabled>Exchange (20 tokens per ticket)</button><p id="exchangeStatus" aria-live="polite"></p><p id="dailyRewardStatus" aria-live="polite">Sign in to track daily rewards.</p><button data-checkout="tokens_200_usd_500" disabled>Buy 200 virtual tokens for $5.00 USD</button><button data-checkout="tickets_10_usd_500" disabled>Buy 10 virtual tickets for $5.00 USD</button><button data-checkout="tickets_50_usd_2000" disabled>Buy 50 virtual tickets for $20.00 USD</button><button data-checkout="tickets_100_usd_3500" disabled>Buy 100 virtual tickets for $35.00 USD</button><p>Every player starts with 100 tokens and 100 tickets. Tokens and tickets are virtual, not admission or physical park goods. Full park day passes cost 400 tokens or 20 tickets.</p><p id="checkoutStatus" aria-live="polite"></p></section>
+  <section id="passesSection"><h3>Park day passes</h3><p id="passInventory">Guest inventory: 1 full-day pass and 1 area-day pass.</p><label>Park area <select id="passArea"><option value="midway">Midway</option><option value="downtown">Downtown</option><option value="winter-wonderland">Winter Wonderland</option><option value="beachside">Beachside</option><option value="home-on-the-range">Home on the Range</option><option value="reach-for-the-stars">Reach for the Stars</option></select></label><p><button data-pass-buy="full:tickets" disabled>Buy Full Park Day pass (20 tickets)</button><button data-pass-buy="full:tokens" disabled>(400 tokens)</button></p><p><button data-pass-buy="area:tickets" disabled>Buy Park Area Day pass (10 tickets)</button><button data-pass-buy="area:tokens" disabled>(200 tokens)</button></p><button id="travelParkArea">Visit selected area</button><p id="passCurrentArea">Choose a destination to use a day pass.</p><p id="passStatus" aria-live="polite"></p><p>Each player starts with one pass of each type. Passes start their 24-hour validity on first use; unredeemed passes remain in inventory. Full passes cover all areas; area passes cover the selected destination.</p></section>
   <section><h3>Separate demo wallet</h3><p id="armbandBalance"></p><p>Free demo credits only; pretend purchases do not use purchased tokens or provide food or drinks.</p><button data-buy="snack">Buy pretend snack (3 credits)</button><button data-buy="drink">Buy pretend drink (2 credits)</button><p id="armbandPurchase" aria-live="polite"></p></section>
-  <section><h3>Activity &amp; scavenger hunt</h3><p>Visit the Ferris wheel, carousel, and target game entrances to collect stamps.</p><div id="armbandHunt"></div><p id="armbandStats"></p><div id="armbandHistory"></div></section>
+  <section id="activitySection"><h3>Activity &amp; scavenger hunt</h3><p>Visit the Ferris wheel, carousel, and target game entrances to collect stamps.</p><div id="armbandHunt"></div><p id="armbandStats"></p><div id="armbandHistory"></div></section>
   <section class="arm-wide"><h3>Security radio</h3><div id="radio" role="log" aria-live="off"><b>📻 Security radio</b></div></section>
   <section class="arm-wide"><h3>Player actions &amp; emotions</h3>
    <p>These controls affect your avatar in the park simulation. Fatigue, injury and chat can temporarily override your selected mood.</p>
@@ -180,7 +243,7 @@
    <button id="wellnessSaveGoals">Save wellness goals</button><p id="wellnessStatus" aria-live="polite"></p>
   </section>
   <section><h3>Safety &amp; support</h3><p id="armbandAlerts"></p><p>These are game-state indicators, not safety monitoring.</p><button id="armbandSupport">Call in-game maintenance</button><button id="armbandEmergency">Simulate emergency</button><p id="armbandSupportStatus" aria-live="polite"></p></section>
-  <section><h3>Players &amp; group</h3><p>Use public park chat to talk to players. Group names and notifications below are local notes only; they do not track or notify anyone.</p><button id="armbandChat">Open public chat</button><div id="armbandPlayers"></div><label>Group member <input id="armbandMember" maxlength="20"></label><button id="armbandAdd">Add</button><div id="armbandGroup"></div><label>Group note <input id="armbandNote" maxlength="80"></label><button id="armbandNotify">Save local note</button><p id="armbandNotice" aria-live="polite"></p></section>
+  <section id="socialSection"><h3>Players &amp; group</h3><p>Use public park chat to talk to players. Group names and notifications below are local notes only; they do not track or notify anyone.</p><button id="armbandChat">Open public chat</button><div id="armbandPlayers"></div><label>Group member <input id="armbandMember" maxlength="20"></label><button id="armbandAdd">Add</button><div id="armbandGroup"></div><label>Group note <input id="armbandNote" maxlength="80"></label><button id="armbandNotify">Save local note</button><p id="armbandNotice" aria-live="polite"></p></section>
   <section class="arm-wide"><h3>Group itinerary</h3>
    <p>One simulated day, using your chosen times. Sharing changes only the member views in your own armband; signed-in state syncs to your other devices, not to group members.</p>
    <label>View as <select id="planViewer"><option value="">Organizer</option></select></label>
@@ -192,7 +255,7 @@
    </div>
    <p id="planStatus" aria-live="polite"></p><div id="planList"></div>
   </section>
-  <section class="arm-wide"><h3>Notification demo</h3>
+  <section class="arm-wide" id="notificationSection"><h3>Notification demo</h3>
    <p>Simulation only: no messages are sent to an armband or mobile app. Aggregate reports sync with your account when signed in.</p>
    <fieldset><legend>Categories</legend>
     <label><input type="checkbox" data-notification-category="itinerary"> Itinerary</label>

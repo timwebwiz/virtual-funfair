@@ -156,6 +156,37 @@ test('walkways join end to end with curved turns and the ride gets a park-colore
   const colors = new Set(tent.children.map(child => child.material.color.getHexString()));
   for (const color of [PARK_BRAND.maroon, PARK_BRAND.gold, PARK_BRAND.black]) assert.ok(colors.has(color.slice(1)));
   assert.equal(details.paradeTent.filter(part => part[0] === 1).length, 12);
-  assert.equal(details.paradeTent.filter(part => part[0] === 2).length, 11);
+  assert.equal(details.paradeTent.filter(part => part[0] === 2).length, 12);
   assert.ok(scene.getObjectByName('paradeTentGlow'));
+
+  for (const ride of [parade, createPrehistoricParade(new THREE.Scene(), null)]) {
+    assert.equal(ride.tent.parent, ride.carousel);
+    assert.deepEqual(ride.tent.position.toArray(), [0, 0, 0]);
+    const roofs = ride.tent.children.filter(child => child.geometry.type === 'ConeGeometry');
+    const valances = ride.tent.children.filter(child => child.geometry.type === 'CylinderGeometry' && child.geometry.parameters.openEnded);
+    const poles = ride.tent.children.filter(child => child.geometry.type === 'CylinderGeometry' && !child.geometry.parameters.openEnded);
+    assert.equal(roofs.length, 12);
+    assert.equal(valances.length, 12);
+    assert.equal(poles.length, 12);
+    for (const panels of [roofs, valances]) {
+      panels.sort((a, b) => a.geometry.parameters.thetaStart - b.geometry.parameters.thetaStart);
+      panels.forEach((panel, i) => {
+        const p = panel.geometry.parameters;
+        assert.ok(Math.abs((p.radius ?? p.radiusTop) - 10.4) < 0.001);
+        assert.ok(Math.abs(p.thetaStart - i * Math.PI / 6) < 0.00001);
+        assert.ok(Math.abs(p.thetaLength - Math.PI / 6) < 0.00001);
+        assert.ok(p.radialSegments > 1);
+      });
+    }
+    for (const pole of poles) {
+      assert.ok(Math.abs(Math.hypot(pole.position.x, pole.position.z) - 10.4) < 0.001);
+      assert.equal(pole.position.y + pole.geometry.parameters.height / 2, 7.5);
+    }
+    ride.carousel.updateMatrixWorld(true);
+    const before = poles[0].getWorldPosition(new THREE.Vector3()).sub(ride.carousel.position);
+    ride.carousel.rotation.y = Math.PI / 2;
+    ride.carousel.updateMatrixWorld(true);
+    const after = poles[0].getWorldPosition(new THREE.Vector3()).sub(ride.carousel.position);
+    assert.ok(after.distanceTo(before.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2)) < 1e-6);
+  }
 });

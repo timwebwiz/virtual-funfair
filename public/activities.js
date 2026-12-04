@@ -19,6 +19,7 @@ export const RIDES = {
   wheel: { label: 'The Megasaurus', theme: 'A scenic prehistoric panorama', themeColor: '#e63946', ticketCost: 5, x: MEGASAURUS.x, z: MEGASAURUS.entranceZ },
   carousel: { label: 'The Prehistoric Parade', theme: 'Herbivorous dinosaurs in a prehistoric forest', themeColor: '#6f9b49', ticketCost: 5, x: PREHISTORIC_PARADE.x, z: PREHISTORIC_PARADE.entranceZ }
 };
+export const RIDE_CAPACITY = Object.freeze({ wheel: 12, carousel: 8 });
 export const rideNameInSentence = ride => ride.label.startsWith('The ') ? ride.label : `the ${ride.label}`;
 export const RIDE_PERIMETERS = [
   { ride: 'wheel', x: MEGASAURUS.x, z: MEGASAURUS.z, halfWidth: 11, halfDepth: 11, gateHalfWidth: 2 },

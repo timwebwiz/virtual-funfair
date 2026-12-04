@@ -23,7 +23,14 @@ const fallbackFoliage = [
 ];
 const tentColors = [PARK_BRAND.maroon, PARK_BRAND.gold, PARK_BRAND.black, PARK_BRAND.cream];
 const fallbackTent = [
-  ...Array.from({ length: 12 }, (_, i) => [1, i % 2, 0, 0, 0, 1.2, 1.35, 1, i * Math.PI / 6]),
+  ...Array.from({ length: 12 }, (_, i) => {
+    const angle = i * Math.PI / 6;
+    return [
+      [1, i % 2, 0, 0, 0, 1.04, 1.35, 1, angle],
+      [4, (i + 1) % 2 * 2, 0, 0, 0, 1.04, 0.09, 1, angle],
+      [2, 1, Math.sin(angle) * 10.4, 3.75, Math.cos(angle) * 10.4, 0.14, 7.5, 0.14, 0]
+    ];
+  }).flat(),
   [3, 1, 0, 13.9, 0, 0.45, 0.45, 0.45, 0]
 ];
 const fallbackLog = [[0, 0, 0, -0.5, 0, 0.75, 0.55, 1.15, 0], [0, 1, 0, 0, 0, 0.63, 0.1, 0.9, 0]];
@@ -31,19 +38,18 @@ const fallbackLog = [[0, 0, 0, -0.5, 0, 0.75, 0.55, 1.15, 0], [0, 1, 0, 0, 0, 0.
 const EAVE_HEIGHT = 7.5, PANELS = 12;
 
 // Builds the striped big-top from AngelScript parts: wedges taper from the eave up to a gold finial.
-function createTent(scene, parts) {
+function createTent(carousel, parts) {
   const tent = new THREE.Group();
   tent.name = 'paradeTent';
-  tent.position.set(PREHISTORIC_PARADE.x, 0.2, PREHISTORIC_PARADE.z);
   const materials = tentColors.map(color => new THREE.MeshStandardMaterial({ color, roughness: 0.8, side: THREE.DoubleSide }));
   const gold = materials[1];
   for (const [group, color, x, y, z, sx, sy, , rotation] of parts) {
     let mesh;
     if (group === 1) {
-      mesh = new THREE.Mesh(new THREE.ConeGeometry(sx * 10, sy * 10 - EAVE_HEIGHT, 1, 1, true, rotation, Math.PI * 2 / PANELS), materials[color]);
+      mesh = new THREE.Mesh(new THREE.ConeGeometry(sx * 10, sy * 10 - EAVE_HEIGHT, 6, 1, true, rotation, Math.PI * 2 / PANELS), materials[color]);
       mesh.position.y = EAVE_HEIGHT + (sy * 10 - EAVE_HEIGHT) / 2;
     } else if (group === 4) {
-      mesh = new THREE.Mesh(new THREE.CylinderGeometry(sx * 10, sx * 10, sy * 10, 1, 1, true, rotation, Math.PI * 2 / PANELS), materials[color]);
+      mesh = new THREE.Mesh(new THREE.CylinderGeometry(sx * 10, sx * 10, sy * 10, 6, 1, true, rotation, Math.PI * 2 / PANELS), materials[color]);
       mesh.position.y = EAVE_HEIGHT - sy * 5;
     } else if (group === 2) {
       mesh = new THREE.Mesh(new THREE.CylinderGeometry(sx, sx, sy, 10), materials[color]);
@@ -55,12 +61,12 @@ function createTent(scene, parts) {
     tent.add(mesh);
   }
   const glow = new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.1 });
-  const eave = new THREE.Mesh(new THREE.TorusGeometry(12, 0.07, 6, 72), glow);
+  const eave = new THREE.Mesh(new THREE.TorusGeometry(PREHISTORIC_PARADE.radius - 0.1, 0.07, 6, 72), glow);
   eave.name = 'paradeTentGlow';
   eave.rotation.x = Math.PI / 2;
   eave.position.y = EAVE_HEIGHT - 0.1;
   tent.add(eave);
-  scene.add(tent);
+  carousel.add(tent);
   return { tent, glow };
 }
 
@@ -69,7 +75,7 @@ export function createPrehistoricParade(scene, details, playCall = () => {}, pla
   carousel.name = 'prehistoricParade';
   carousel.position.set(PREHISTORIC_PARADE.x, 0.2, PREHISTORIC_PARADE.z);
   scene.add(carousel);
-  const { tent, glow: tentGlow } = createTent(scene, details?.paradeTent ?? fallbackTent);
+  const { tent, glow: tentGlow } = createTent(carousel, details?.paradeTent ?? fallbackTent);
   const platform = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 10.5, 0.4, 64), material('#5e4d35'));
   platform.name = 'paradePlatform';
   carousel.add(platform);

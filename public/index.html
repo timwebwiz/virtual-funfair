@@ -44,22 +44,10 @@
  #rideAssist{background:#176b59;color:#fff}
  #rideSafetyTitle{display:block;margin:2px 0 6px}
  #nub{position:absolute;width:50px;height:50px;border-radius:50%;background:#fff8;left:35px;top:35px}
- #activities{position:fixed;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:4}
- #activityPanel,#challenge{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--ui-background);border:1px solid var(--park-gold);padding:16px;border-radius:12px;max-width:90vw;max-height:85vh;overflow:auto;text-align:center}
+ #challenge{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--ui-background);border:1px solid var(--park-gold);padding:16px;border-radius:12px;max-width:90vw;max-height:85vh;overflow:auto;text-align:center}
  #activityPanel button{padding:7px;margin:3px}
  #challenge meter{width:200px}
- #armbandButton{position:fixed;right:116px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:4;display:none}
- #webcamsButton{position:fixed;right:224px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:4;display:none}
- #webcamsPanel{position:fixed;z-index:8;top:8px;left:50%;transform:translateX(-50%);background:#171316f2;border:1px solid var(--park-gold);border-radius:10px;padding:8px;max-width:90vw;text-align:center}
- #webcamsPanel select,#webcamsPanel button{font:inherit;padding:8px;margin:3px}
- #webcamsPanel p{margin:4px;font-size:12px}
- #voiceControls{position:fixed;left:8px;top:110px;z-index:4;display:none;background:#000b;border-radius:8px;padding:4px;max-width:230px;font-size:12px}
- #voiceControls button{font-size:13px;padding:6px;margin:2px}
- #parkAudioControls{position:fixed;right:8px;top:auto;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:4;display:none;background:#171316eF;border:1px solid var(--park-gold);border-radius:8px;padding:4px;max-width:230px;font-size:12px}
- #parkAudioControls[open]{max-height:70vh;overflow:auto}
- #parkAudioControls summary{color:var(--park-gold);cursor:pointer;font-weight:700;padding:4px}
- #parkAudioControls button{font-size:12px;padding:6px;margin:2px}
- #parkAudioStatus{display:block;color:var(--park-cream);padding:2px 4px}
+ #armbandButton{position:fixed;right:80px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:4;display:none}
  #armbandLogo{display:block;width:min(100%,520px);height:auto;margin:8px auto 16px}
  #armband{display:none;position:fixed;inset:5vh 5vw;z-index:7;background:var(--ui-background);color:var(--ui-text);border:2px solid var(--park-gold);border-radius:16px;padding:16px;overflow:auto;max-width:800px;margin:auto;box-shadow:0 4px 30px #000b}
  #armband.open{display:block}
@@ -99,10 +87,7 @@
  @media(max-width:520px){
   #hud{top:64px;right:8px;left:8px;max-width:none;font-size:12px;text-align:left}
   #natureRuntimeStatus{top:150px}
-  #activities,#armbandButton,#webcamsButton{font-size:12px;padding:8px 5px;margin:2px;white-space:nowrap}
-  #armbandButton{right:94px}
-  #webcamsButton{right:182px}
-  #parkAudioControls{bottom:calc(236px + env(safe-area-inset-bottom,0px))}
+  #armbandButton{font-size:12px;padding:8px 5px;margin:2px;white-space:nowrap}
  }
 </style></head><body>
 <div id="ui"><div class="card">
@@ -133,18 +118,8 @@
 <div id="custom"><div class="panel"><div><canvas id="preview" width="220" height="300"></canvas><p style="font-size:12px;margin:6px 0">Yellow bar = 175 cm. Height and build adjust the stylized avatar.</p></div><div><div id="fields"></div><button id="randomize">🎲 Random</button><button id="custDone">Done</button></div></div></div>
 <div id="hud" aria-live="polite">WASD / arrows / joystick: move · E: shout (attracts security) · F: faint · H: injured · C: severe emergency (medic + ambulance) · R: call maintenance · L: drop litter · M: edit avatar · Shift: sprint · Space: jump · G: lift/drop crate (walk into crates to push) · 1-0/X: emotes · Q: shake head · K: fist · drag: rotate camera</div>
 <div id="natureRuntimeStatus" role="status"></div>
-<details id="parkAudioControls">
- <summary>🎵 Park audio</summary>
- <button id="parkMusicToggle" type="button" aria-pressed="false">🎵 Park music: Off</button>
- <button id="parkEffectsToggle" type="button" aria-pressed="false">🔔 Ride sound effects: Off</button>
- <button id="parkAnnouncementsToggle" type="button" aria-pressed="false">📣 Ride announcements: Off</button>
- <button id="parkWelcomeAnnouncement" type="button">📣 Hear welcome</button>
- <span id="parkAudioStatus" role="status" aria-live="polite">Music, sound effects and ride announcements are off. Audio is optional.</span>
-</details>
 <input id="chat" placeholder="Say something + Enter" maxlength="120">
 <div id="park"><strong id="parkIdentity">🎡 Virtual Funfair Amusement Park</strong>🧹 Cleanliness <b id="cl">100</b>% · <span id="rd">Rides: all running</span></div>
-<button id="activities" style="display:none">Activities</button>
-<div id="voiceControls"><button id="voiceListen" aria-pressed="false">Enable voice</button><button id="voiceMic" aria-pressed="false" disabled>Turn microphone on</button><div id="voiceStatus" aria-live="polite">Voice off.</div></div>
 <div id="rideSafetyControls" aria-live="polite">
  <strong id="rideSafetyTitle"></strong>
  <button id="rideEmergency">Emergency stop / summon response</button>
@@ -152,12 +127,6 @@
  <small>Use for an in-game safety concern. This does not contact real emergency services.</small>
 </div>
 <button id="armbandButton" aria-haspopup="dialog">⌚ Armband</button>
-<button id="webcamsButton" aria-controls="webcamsPanel" aria-expanded="false">Park cameras</button>
-<section id="webcamsPanel" aria-label="Park camera views" hidden>
- <label>Camera <select id="webcamsSelect"></select></label><button id="webcamsClose" type="button">Return to park</button>
- <p>Virtual views only; images are not recorded or broadcast. Restroom areas are private. Security uses simulated game state, not video monitoring.</p>
- <p id="webcamsStatus" role="status"></p>
-</section>
 <div id="armband" role="dialog" aria-modal="true" aria-labelledby="armbandTitle">
  <button id="armbandClose" style="float:right">Close</button>
  <h2 id="armbandTitle">⌚ Smart armband</h2>
@@ -181,6 +150,10 @@
     <div><strong id="profileRecent">No recent activity</strong><span>Latest activity</span></div>
    </div>
    <nav class="profile-shortcuts" aria-label="Profile shortcuts">
+    <button type="button" data-profile-target="vitalsSection">Player stats</button>
+    <button type="button" data-profile-target="activityPanel">Activities</button>
+    <button type="button" data-profile-target="audioSection">Voice &amp; audio</button>
+    <button type="button" data-profile-target="webcamsPanel">Park cameras</button>
     <button type="button" data-profile-target="socialSection">Friends &amp; chat</button>
     <button type="button" data-profile-target="activitySection">Achievements &amp; history</button>
     <button type="button" data-profile-target="inventorySection">Token wallet</button>
@@ -188,6 +161,27 @@
     <button type="button" data-profile-target="eventsSection">Park events</button>
     <button type="button" data-profile-target="notificationSection">Notifications</button>
    </nav>
+  </section>
+  <section class="arm-wide" id="vitalsSection"><h3>Player stats</h3><p id="vitals">Loading player stats…</p><p>These are in-game stats, not real health data.</p></section>
+  <section class="arm-wide" id="audioSection"><h3>Voice &amp; park audio</h3>
+   <div id="voiceControls"><button id="voiceListen" aria-pressed="false" disabled>Enable voice</button><button id="voiceMic" aria-pressed="false" disabled>Turn microphone on</button><div id="voiceStatus" aria-live="polite">Voice off.</div></div>
+   <div id="parkAudioControls">
+    <button id="parkMusicToggle" type="button" aria-pressed="false">🎵 Park music: Off</button>
+    <button id="parkEffectsToggle" type="button" aria-pressed="false">🔔 Ride sound effects: Off</button>
+    <button id="parkAnnouncementsToggle" type="button" aria-pressed="false">📣 Ride announcements: Off</button>
+    <button id="parkWelcomeAnnouncement" type="button">📣 Hear welcome</button>
+    <p id="parkAudioStatus" role="status" aria-live="polite">Music, sound effects and ride announcements are off. Audio is optional.</p>
+   </div>
+  </section>
+  <section class="arm-wide" id="webcamsPanel" aria-label="Park camera views">
+   <h3>Park cameras</h3>
+   <label>Camera <select id="webcamsSelect"></select></label><button id="webcamsButton" type="button">View camera</button><button id="webcamsClose" type="button" hidden>Return to park</button>
+   <div><label>Pan <input id="webcamsPan" type="range" min="-90" max="90" value="0"> <output id="webcamsPanValue">0°</output></label>
+   <label>Tilt <input id="webcamsTilt" type="range" min="-60" max="60" value="0"> <output id="webcamsTiltValue">0°</output></label>
+   <button id="webcamsReset" type="button">Reset angle</button></div>
+   <canvas id="webcamsPreview" width="320" height="180" style="max-width:100%;height:auto" aria-label="Live park camera preview" hidden></canvas>
+   <p>Open the armband again to switch cameras, adjust the view or return to the park. Virtual views only; images are not recorded or broadcast. Restroom areas are private. Security uses simulated game state, not video monitoring.</p>
+   <p id="webcamsStatus" role="status">Not viewing a camera.</p>
   </section>
   <section class="arm-wide" id="profileAccountControls">
    <h3>Account deletion</h3>
@@ -230,6 +224,22 @@
    <button id="armbandActivityApply">Start activity</button>
    <label>Quick action <select id="armbandAction"><option value="shout">Shout</option><option value="faint">Faint</option><option value="hurt">Simulate injury</option><option value="emergency">Simulate emergency</option><option value="maintenance">Request maintenance</option><option value="litter">Drop litter</option></select></label>
    <button id="armbandActionApply">Do action</button><p id="armbandActionStatus" aria-live="polite"></p>
+  </section>
+  <section class="arm-wide" id="activityPanel" aria-label="Activities">
+   <h3>Activities</h3><p>Rest anywhere. Visit marked facilities and ride entrances. Follow ride signs and operator instructions: wait for boarding, remain seated during checks and cycles, and exit only when staff signal. Boarding gates are wide and step-free; request operator assistance at the ride call box. This game does not collect age or use stylized avatar height as a real measurement.</p>
+   <div><button data-activity="sit">Sit</button><button data-activity="lie">Lie down</button><button data-activity="sleep">Sleep</button><button data-activity="kneel">Kneel</button><button data-activity="crawl">Crawl</button><button data-activity="climb">Climb frame</button><button data-activity="stop">Stand / cancel / leave ride</button></div>
+   <div><button data-activity="eat">Eat</button><button data-activity="drink">Drink</button><button data-activity="restroom">Restroom</button></div>
+   <div><button data-activity="game">Target game</button><button data-activity="sport">Ball game</button></div>
+   <div><button data-activity="observe">Observe wildlife</button></div>
+   <div><button data-activity="greetMascot">Greet Funfair Flamingo</button></div>
+   <div role="group" aria-label="Midway Avenue parade participation"><strong>Join the parade when it passes</strong><button data-activity="paradeWave">Wave</button><button data-activity="paradeCheer">Cheer</button><button data-activity="paradeDance">Dance</button></div>
+   <div><button data-activity="insects">Observe insects</button><button data-activity="exhibit">Read nature exhibit</button></div>
+   <div><button data-activity="tourStart">Start guided tour</button><button data-activity="tourNext">Continue tour</button></div>
+   <div><button data-activity="workshopStart">Start pollinator workshop</button><button data-activity="workshopNext">Workshop next step</button></div>
+   <div><button data-activity="wheel">The Megasaurus</button><button data-activity="carousel">The Prehistoric Parade</button></div>
+   <div><button data-activity="armbandKiosk">Use nearby armband booth</button><button data-activity="guestServices">Guest services</button></div>
+   <div><button data-activity="securityCheckpoint">Security checkpoint</button><button data-activity="fossilCompass">Fossil compass</button></div>
+   <p>Midway Avenue has a flush six-metre clear route, a contrasting guide strip and level rest bays beside benches. At the south entrance, keep the wide, step-free center lane open for parades. Use the marked side queues and drop-off/pick-up bays; entrance counters and routes are step-free.</p>
   </section>
   <section class="arm-wide"><h3>Wellness goals (local demo)</h3>
    <p>Optional estimates use only avatar movement and in-game needs on this device. Pulse, steps and calories are simulated; no wearable or health data is connected. Not medical advice or a real health alert.</p>
@@ -277,23 +287,6 @@
    <div id="notificationReport"></div><button id="notificationReset">Clear demo report and inbox</button><div id="notificationInbox"></div>
   </section>
  </div>
-</div>
-<div id="activityPanel" role="dialog" aria-label="Activities">
- <strong>Activities</strong><p>Rest anywhere. Visit marked facilities and ride entrances. Follow ride signs and operator instructions: wait for boarding, remain seated during checks and cycles, and exit only when staff signal. Boarding gates are wide and step-free; request operator assistance at the ride call box. This game does not collect age or use stylized avatar height as a real measurement.</p>
- <div><button data-activity="sit">Sit</button><button data-activity="lie">Lie down</button><button data-activity="sleep">Sleep</button><button data-activity="kneel">Kneel</button><button data-activity="crawl">Crawl</button><button data-activity="climb">Climb frame</button><button data-activity="stop">Stand / cancel / leave ride</button></div>
- <div><button data-activity="eat">Eat</button><button data-activity="drink">Drink</button><button data-activity="restroom">Restroom</button></div>
- <div><button data-activity="game">Target game</button><button data-activity="sport">Ball game</button></div>
- <div><button data-activity="observe">Observe wildlife</button></div>
- <div><button data-activity="greetMascot">Greet Funfair Flamingo</button></div>
- <div role="group" aria-label="Midway Avenue parade participation"><strong>Join the parade when it passes</strong><button data-activity="paradeWave">Wave</button><button data-activity="paradeCheer">Cheer</button><button data-activity="paradeDance">Dance</button></div>
- <div><button data-activity="insects">Observe insects</button><button data-activity="exhibit">Read nature exhibit</button></div>
- <div><button data-activity="tourStart">Start guided tour</button><button data-activity="tourNext">Continue tour</button></div>
- <div><button data-activity="workshopStart">Start pollinator workshop</button><button data-activity="workshopNext">Workshop next step</button></div>
- <div><button data-activity="wheel">The Megasaurus</button><button data-activity="carousel">The Prehistoric Parade</button></div>
- <div><button data-activity="armbandKiosk">First-visit armband kiosk</button><button data-activity="guestServices">Guest services</button></div>
- <div><button data-activity="securityCheckpoint">Security checkpoint</button><button data-activity="fossilCompass">Fossil compass</button></div>
- <p>Midway Avenue has a flush six-metre clear route, a contrasting guide strip and level rest bays beside benches. At the south entrance, keep the wide, step-free center lane open for parades. Use the marked side queues and drop-off/pick-up bays; entrance counters and routes are step-free.</p>
- <button id="closeActivities">Close</button>
 </div>
 <div id="challenge" role="dialog" aria-label="Timing game"><p id="challengeText"></p><meter id="aimMeter" min="0" max="1" value="0"></meter><p>Press when the meter is near full.</p><button id="shoot">Shoot</button><button id="cancelChallenge">Cancel</button></div>
 <div id="acts"><button id="bShout" aria-label="Shout">📢</button><button id="bFaint" aria-label="Faint">😵</button><button id="bHurt" aria-label="Hurt">🩹</button><button id="bCrit" aria-label="Severe emergency">🚑</button><button id="bMaint" aria-label="Call maintenance">🧰</button><button id="bLitter" aria-label="Drop litter">🗑️</button><button id="bJump" aria-label="Jump">⤴️</button><button id="bGrab" aria-label="Lift or drop crate">📦</button><button id="bEdit" aria-label="Edit avatar">🎨</button></div>

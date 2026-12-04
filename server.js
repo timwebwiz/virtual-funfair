@@ -7,7 +7,7 @@ import { World } from './npc.js';
 import { OBSTACLES, blockedPoint } from './nav.js';
 import { PAD } from './stockroom.js';
 import { LANGS } from './culture.js';
-import { ACTIVITIES, RIDES, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, withinMegasaurusRide, withinPrehistoricParade, rideNameInSentence } from './public/activities.js';
+import { ACTIVITIES, RIDES, RIDE_CAPACITY, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, withinMegasaurusRide, withinPrehistoricParade, rideNameInSentence } from './public/activities.js';
 import { createAccounts } from './accounts.js';
 import { PARK_AREAS } from './public/park-passes.js';
 import { createNewsletterHandler, notificationConfig, openNotificationStore, smtpTransport } from './newsletters.js';
@@ -267,7 +267,7 @@ wss.on('connection', (ws, req) => {
         if (world.rides[p.ride].phase === 'loading') endRide(p);
         else send(ws, { t: 'note', text: 'Please remain seated while the operators check restraints and run the cycle. Staff will assist you off at unloading.' });
       } else if (ride && !p.ride && !p.down && world.rides[m.ride].state === 'ok' && world.rides[m.ride].phase === 'loading' && Math.hypot(p.x - ride.x, p.z - ride.z) <= 3 && !crates.list.some(c => c.by === p.id)) {
-        const capacity = m.ride === 'wheel' ? 12 : 8;
+        const capacity = RIDE_CAPACITY[m.ride];
         const used = new Set([...players.values()].filter(other => other.ride === m.ride).map(other => other.rideSeat));
         const seat = Array.from({ length: capacity }, (_, i) => i).find(i => !used.has(i));
         if (seat === undefined) send(ws, { t: 'note', text: 'All seats on this ride are occupied.' });

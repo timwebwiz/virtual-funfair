@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { isPrivateArea, SECURITY_CAMERAS, SECURITY_DRONE_ROUTE } from './security-layout.js';
-import { PREHISTORIC_PARADE, RIDES } from './activities.js';
+import { PREHISTORIC_PARADE, RIDES, RIDE_CAPACITY } from './activities.js';
 
 function cameraProp(parent, name, x, y, z) {
   const body = new THREE.Mesh(
@@ -30,6 +30,9 @@ function viewCamera(parent, position, target, aspect) {
 
 export function createParkCameras(scene, cabins, horses, aspect = 1) {
   const views = [];
+  const addView = (id, label, camera) => {
+    views.push({ id, label, camera, baseRotation: camera.quaternion.clone(), yaw: 0, pitch: 0 });
+  };
   for (const point of SECURITY_CAMERAS) {
     const station = new THREE.Group();
     station.name = `securityCameraStation:${point.id}`;
@@ -46,26 +49,23 @@ export function createParkCameras(scene, cabins, horses, aspect = 1) {
     camera.position.add(target.clone().sub(camera.position).normalize().multiplyScalar(0.35));
     camera.lookAt(target);
     scene.add(camera);
-    views.push({ id: point.id, label: point.label, camera });
+    addView(point.id, point.label, camera);
   }
 
   for (const [ride, label, seats, offsets] of [
-    ['wheel', RIDES.wheel.label, cabins, { forward: [[0, 0.5, -0.1], [0, 0.5, 8]], passenger: [[0, 0.5, 1.15], [0, 0, 0]] }],
-    ['carousel', RIDES.carousel.label, horses, { forward: [[0, 2.2, 0.15], [0, 2.2, 8]], passenger: [[0, 2, 2], [0, 1.3, 0]] }]
+    ['wheel', RIDES.wheel.label, cabins.slice(0, RIDE_CAPACITY.wheel), { forward: [[0, 0.5, -0.1], [0, 0.5, 8]], passenger: [[0, 0.5, 1.15], [0, 0, 0]] }],
+    ['carousel', RIDES.carousel.label, horses.slice(0, RIDE_CAPACITY.carousel), { forward: [[0, 2.2, 0.15], [0, 2.2, 8]], passenger: [[0, 2, 2], [0, 1.3, 0]] }]
   ]) {
-    for (const seat of seats) {
+    if (seats.length < 3) throw new Error(`${label} needs at least three camera mounts`);
+    for (let i = 0; i < 3; i++) {
+      const seat = seats[Math.floor(i * seats.length / 3)];
       for (const [direction, [position, target]] of Object.entries(offsets)) {
         const prop = cameraProp(seat, `rideCamera:${direction}`, ...position);
         prop.lookAt(seat.localToWorld(new THREE.Vector3(...target)));
+        addView(`${ride}-${direction}-${i + 1}`,
+          `${label} – ${direction === 'forward' ? 'forward-facing' : 'passenger-facing'} ${i + 1}`,
+          viewCamera(seat, position, target, aspect));
       }
-
-    }
-    for (const [direction, [position, target]] of Object.entries(offsets)) {
-      views.push({
-        id: `${ride}-${direction}`,
-        label: `${label} – ${direction === 'forward' ? 'forward-facing' : 'passenger-facing'}`,
-        camera: viewCamera(seats[0], position, target, aspect)
-      });
     }
   }
 
@@ -73,7 +73,7 @@ export function createParkCameras(scene, cabins, horses, aspect = 1) {
   overview.position.set(PREHISTORIC_PARADE.x + 19, 13, PREHISTORIC_PARADE.z + 20);
   overview.lookAt(PREHISTORIC_PARADE.x, 2, PREHISTORIC_PARADE.z);
   scene.add(overview);
-  views.push({ id: 'carousel-overview', label: `${RIDES.carousel.label} – overview`, camera: overview });
+  addView('carousel-overview', `${RIDES.carousel.label} – overview`, overview);
 
   const drone = new THREE.Group();
   drone.name = 'securityPatrolDrone';
@@ -89,12 +89,23 @@ export function createParkCameras(scene, cabins, horses, aspect = 1) {
   drone.position.set(SECURITY_DRONE_ROUTE.x, SECURITY_DRONE_ROUTE.height, SECURITY_DRONE_ROUTE.south);
   scene.add(drone);
   const droneCamera = viewCamera(drone, [0, -0.2, 0], [0, -6, -7], aspect);
-  views.push({ id: 'drone', label: 'Midway drone patrol', camera: droneCamera });
+  addView('drone', 'Midway drone patrol', droneCamera);
 
   return {
     views, drone,
     setDrone(position) {
       if (position) drone.position.set(position.x, SECURITY_DRONE_ROUTE.height, position.z);
+    },
+    setViewAngle(id, yaw, pitch) {
+      const view = views.find(item => item.id === id);
+      if (!view) throw new Error(`Unknown park camera: ${id}`);
+      if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) throw new TypeError('Camera angles must be finite');
+      view.yaw = THREE.MathUtils.clamp(yaw, -90, 90);
+      view.pitch = THREE.MathUtils.clamp(pitch, -60, 60);
+      const offset = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+        THREE.MathUtils.degToRad(view.pitch), THREE.MathUtils.degToRad(-view.yaw), 0, 'YXZ'
+      ));
+      view.camera.quaternion.copy(view.baseRotation).multiply(offset);
     },
     resize(nextAspect) {
       for (const view of views) { view.camera.aspect = nextAspect; view.camera.updateProjectionMatrix(); }

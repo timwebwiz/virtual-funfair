@@ -67,11 +67,22 @@ export const MIDWAY_ACCESSIBLE_REST_BAYS = MIDWAY_BENCHES.map(bench => ({
 export const MIDWAY_STAGE = { x: 0, z: -52.5, halfWidth: 5.2, halfDepth: 2.5 };
 
 export const ENTRANCE_FEATURES = {
-  armbandKiosk: { x: -7.5, z: 28, range: 2.8, label: 'first-visit armband kiosk' },
-  guestServices: { x: 7.5, z: 28, range: 2.8, label: 'guest services' },
+  armbandKiosk: { x: -8, z: 40, range: 2.8, label: 'armband booth' },
+  guestServices: { x: 8, z: 40, range: 2.8, label: 'guest services' },
   securityCheckpoint: { x: 0, z: 30, range: 5, label: 'security checkpoint' },
   fossilCompass: { x: -9.2, z: 36.5, range: 3.5, label: 'fossil compass' }
 };
+
+export const ARMBAND_BOOTH_RADIUS = 1.15;
+export const ARMBAND_BOOTH_RANGE = 2.8;
+export const ARMBAND_BOOTHS = [
+  { ...ENTRANCE_FEATURES.armbandKiosk, id: 'entrance-west' },
+  { ...ENTRANCE_FEATURES.guestServices, id: 'entrance-east' },
+  ...Array.from({ length: 6 }, (_, i) => {
+    const angle = i * Math.PI / 3;
+    return { id: `plaza-${i + 1}`, x: Math.cos(angle) * 18, z: Math.sin(angle) * 18, range: ARMBAND_BOOTH_RANGE };
+  })
+];
 
 export const ENTRANCE_FLOW = {
   paradeHalfWidth: 4,
@@ -128,8 +139,6 @@ export const MIDWAY_OBSTACLES = [
   ...MIDWAY_FOOD_TABLES.map(({ x, z, halfWidth, halfDepth }) => ({ x, z, halfWidth, halfDepth })),
   ...MIDWAY_FOOD_TIE_DOWNS,
   ...MIDWAY_BENCHES.map(({ x, z }) => ({ x, z, halfWidth: 0.5, halfDepth: 1.3 })),
-  { x: ENTRANCE_FEATURES.armbandKiosk.x, z: ENTRANCE_FEATURES.armbandKiosk.z, halfWidth: 1.05, halfDepth: 0.75 },
-  { x: ENTRANCE_FEATURES.guestServices.x, z: ENTRANCE_FEATURES.guestServices.z, halfWidth: 1.05, halfDepth: 0.75 },
   ...[-1, 1].map(side => ({ x: side * 4.7, z: 30, halfWidth: 0.3, halfDepth: 0.4 })),
   { x: MIDWAY_STAGE.x, z: MIDWAY_STAGE.z, halfWidth: MIDWAY_STAGE.halfWidth, halfDepth: MIDWAY_STAGE.halfDepth }
 ];

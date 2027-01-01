@@ -3,6 +3,8 @@ import { BUMBLEBEE } from './activities.js';
 import { addModelParts } from './model-parts.js';
 import { PARK_GLOW_BLUE } from './park-brand.js';
 import { nonSlipMaterial } from './ride-surfaces.js';
+import { createElevatedSurround, DECK_HEIGHT, elevatedMotion } from './elevated-platform.js';
+import { createRideClock } from './ride-clock.js';
 
 const TWO_PI = Math.PI * 2;
 const mat = color => new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
@@ -45,53 +47,32 @@ export function bumblebeeMotion(elapsed, cycle = 1, samples = null) {
   const seed = cycle * 1.73;
   return {
     speed,
-    angle: TWO_PI * 3 * travel,
+    angle: TWO_PI * 6 * travel,
     radius: 3.7 + 2.1 * speed,
-    tiltX: speed * 0.12 * Math.sin(TWO_PI * 2 * u + seed),
-    tiltZ: speed * 0.12 * Math.sin(TWO_PI * 3 * u + seed * 0.7),
+    tiltX: speed * 0.12 * Math.sin(TWO_PI * 4 * u + seed),
+    tiltZ: speed * 0.12 * Math.sin(TWO_PI * 6 * u + seed * 0.7),
     spins: Array.from({ length: BUMBLEBEE.cars }, (_, i) =>
-      TWO_PI * (i + 2) * travel + speed * 0.65 * Math.sin(TWO_PI * (i + 2.5) * u + seed + i))
+      2 * (TWO_PI * (i + 2) * travel + speed * 0.65 * Math.sin(TWO_PI * (i + 2.5) * u + seed + i)))
   };
 }
 
-export function createBumblebeeClock() {
-  let elapsed = 0, target = 0, phase = 'loading', cycle = 0;
-  return {
-    sync(operation) {
-      const nextPhase = operation?.phase ?? 'loading', nextCycle = operation?.cycle ?? 0;
-      if (nextPhase === 'running' && Number.isFinite(operation.elapsed)) {
-        target = THREE.MathUtils.clamp(operation.elapsed, 0, BUMBLEBEE.cycleSeconds);
-        if (phase !== 'running' || cycle !== nextCycle) elapsed = target;
-      } else if (nextPhase === 'unloading') {
-        elapsed = BUMBLEBEE.cycleSeconds;
-      } else if (nextPhase !== 'stopped') {
-        elapsed = 0;
-      }
-      phase = nextPhase;
-      cycle = nextCycle;
-    },
-    advance(dt) {
-      if (phase === 'running') {
-        target = Math.min(BUMBLEBEE.cycleSeconds, target + dt);
-        const correction = THREE.MathUtils.clamp((target - elapsed) * 2, -0.25, 0.25);
-        elapsed = Math.min(BUMBLEBEE.cycleSeconds, elapsed + dt * (1 + correction));
-      }
-      return elapsed;
-    }
-  };
-}
+export const createBumblebeeClock = () => createRideClock(BUMBLEBEE.cycleSeconds);
 
 export function createBumblebee(scene, details = null) {
   const root = new THREE.Group();
   root.name = 'flightOfTheBumblebee';
   root.position.set(BUMBLEBEE.x, 0, BUMBLEBEE.z);
   scene.add(root);
+  const followDeck = createElevatedSurround(root, BUMBLEBEE.radius, 'bumblebee', {
+    panels: ['#171717', '#f3d323'], trim: '#4c9a38', rail: '#f3d323'
+  }, details?.elevatedSurround);
   const tilt = new THREE.Group();
-  tilt.position.y = 1.55;
+  tilt.position.y = DECK_HEIGHT;
   root.add(tilt);
   const platform = new THREE.Group();
+  platform.position.y = -0.175;
   tilt.add(platform);
-  const deck = new THREE.Mesh(new THREE.CylinderGeometry(BUMBLEBEE.radius, BUMBLEBEE.radius, 0.35, 64), nonSlipMaterial('#b8dbb1'));
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(BUMBLEBEE.radius, BUMBLEBEE.radius, 0.35, 64), nonSlipMaterial('#111111'));
   deck.name = 'bumblebeeNonSlipDeck';
   platform.add(deck);
   const rimMaterial = new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.1 });
@@ -165,7 +146,10 @@ export function createBumblebee(scene, details = null) {
   };
   const update = (elapsed, cycle) => {
     const motion = bumblebeeMotion(elapsed, cycle, details?.beeMotion);
-    tilt.rotation.set(motion.tiltX, 0, motion.tiltZ);
+    const deckMotion = elevatedMotion(elapsed, BUMBLEBEE.cycleSeconds, details?.elevatedMotion);
+    tilt.position.y = DECK_HEIGHT + deckMotion.lift;
+    tilt.rotation.set(deckMotion.pitch, deckMotion.yaw, deckMotion.roll);
+    followDeck(tilt);
     platform.rotation.y = motion.angle;
     cars.forEach((car, i) => {
       const a = TWO_PI * i / cars.length;
@@ -174,5 +158,5 @@ export function createBumblebee(scene, details = null) {
     });
   };
   update(0, 1, false);
-  return { root, platform, cars, seats, restraints, lights, lanterns, update, updateLighting };
+  return { root, tilt, platform, cars, seats, restraints, lights, lanterns, update, updateLighting };
 }

@@ -31,7 +31,7 @@ test('Tea Party has AngelScript cups, themed figures, separated seats and an acc
   assert.ok(scene.getObjectByName('teaPartyTeapot').children.length > 3);
   assert.ok(ride.restraints.every(restraint => restraint.userData.indicator));
   assert.equal(teaPlatformAngle(0, details.beeMotion), 0);
-  assert.ok(Math.abs(teaPlatformAngle(TEA_PARTY.cycleSeconds, details.beeMotion) - 8 * Math.PI) < 1e-8);
+  assert.ok(Math.abs(teaPlatformAngle(TEA_PARTY.cycleSeconds, details.beeMotion) - 16 * Math.PI) < 1e-8);
   for (let time = 0; time <= TEA_PARTY.cycleSeconds; time += 1) {
     ride.update(time, [time, -time, time / 2, 0]);
     scene.updateMatrixWorld(true);
@@ -98,7 +98,7 @@ test('shared cup controls average inputs, remain independent and stop on timeout
   assert.ok(ride.cups[1].speed < 0);
   players.get(2).teaSteer = 0;
   world.rideOperations(0.1);
-  assert.ok(ride.cups[0].speed > 0 && ride.cups[0].speed < 0.7);
+  assert.ok(ride.cups[0].speed > 0 && ride.cups[0].speed < 1.4);
   const snapshot = world.maintSnapshot().ops.teaParty;
   assert.equal(snapshot.cups.length, TEA_PARTY.cars);
   assert.deepEqual(snapshot.lockedSeats, [0, 1, 4]);
@@ -166,7 +166,7 @@ test('Tea Party boards multiple players and synchronizes valid steering over Web
   assert.equal(rejected.ops.teaParty.cups[0].speed, 0);
   sockets[0].send(JSON.stringify({ t: 'tea-steer', value: 1 }));
   const moved = await nextMessage(sockets[1], m => m.t === 'npcs' && m.ops?.teaParty?.cups[0].speed > 0);
-  assert.ok(moved.ops.teaParty.cups[0].speed <= 0.7);
+  assert.ok(moved.ops.teaParty.cups[0].speed <= 2.8);
   assert.equal(moved.ops.teaParty.cups[1].speed, 0);
   const ejected = nextMessage(sockets[1], m => m.t === 'ride' && m.ride === null);
   sockets[0].send(JSON.stringify({ t: 'ride-emergency', ride: 'teaParty' }));

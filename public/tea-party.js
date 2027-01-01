@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TEA_PARTY } from './activities.js';
 import { addModelParts } from './model-parts.js';
 import { nonSlipMaterial } from './ride-surfaces.js';
+import { addTeaDeckPattern, createElevatedSurround, DECK_HEIGHT, elevatedMotion } from './elevated-platform.js';
 
 const TAU = Math.PI * 2;
 const ENTRANCE_ANGLE = 1.2;
@@ -21,7 +22,7 @@ export function teaPlatformAngle(elapsed, samples = null) {
     const index = Math.min(99, Math.floor(u * 100));
     travel = THREE.MathUtils.lerp(samples[index][3], samples[index + 1][3], u * 100 - index);
   }
-  return TAU * 4 * travel;
+  return TAU * 8 * travel;
 }
 
 export function createTeaParty(scene, details = null) {
@@ -29,10 +30,18 @@ export function createTeaParty(scene, details = null) {
   root.name = 'teaParty';
   root.position.set(TEA_PARTY.x, 0, TEA_PARTY.z);
   scene.add(root);
+  const followDeck = createElevatedSurround(root, TEA_PARTY.radius, 'teaParty', {
+    panels: ['#e4bfd3', '#b6dadd'], trim: '#171717', rail: '#4c9a38', tea: true
+  }, details?.elevatedSurround);
+  const tilt = new THREE.Group();
+  tilt.position.y = DECK_HEIGHT;
+  root.add(tilt);
   const platform = new THREE.Group();
-  root.add(platform);
+  platform.position.y = -0.28;
+  tilt.add(platform);
   const deck = new THREE.Mesh(new THREE.CylinderGeometry(TEA_PARTY.radius, TEA_PARTY.radius, 0.28, 64), nonSlipMaterial('#f5d6e8'));
   deck.position.y = 0.14; deck.name = 'teaPartyNonSlipDeck'; platform.add(deck);
+  addTeaDeckPattern(platform, TEA_PARTY.radius, 0.286);
   const cups = [], seats = [], restraints = [], doors = [];
   const colors = ['#ea6caa', '#56bcd0', '#eab95d', '#a97bd4'];
   const profile = (details?.teaProfile ?? fallbackProfile).map(part => new THREE.Vector2(part[2], part[3]));
@@ -93,8 +102,12 @@ export function createTeaParty(scene, details = null) {
   platform.add(teapot);
   addModelParts(teapot, details?.teaPot ?? fallbackPot, [material('#e97eb4'), material('#ffe87a')], 'teaPartyTeapot');
   return {
-    root, platform, cups, seats, restraints, doors,
+    root, tilt, platform, cups, seats, restraints, doors,
     update(elapsed, cupAngles, phase = 'loading', dt = 0.1) {
+      const deckMotion = elevatedMotion(elapsed, TEA_PARTY.cycleSeconds, details?.elevatedMotion);
+      tilt.position.y = DECK_HEIGHT + deckMotion.lift;
+      tilt.rotation.set(deckMotion.pitch, deckMotion.yaw, deckMotion.roll);
+      followDeck(tilt);
       platform.rotation.y = teaPlatformAngle(elapsed, details?.beeMotion);
       cups.forEach((cup, i) => { cup.rotation.y = cupAngles[i] ?? 0; });
       const target = ['loading', 'unloading', 'stopped'].includes(phase) ? DOOR_OPEN_ANGLE : 0;

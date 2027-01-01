@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PREHISTORIC_PARADE } from './activities.js';
+import { createParadeFence } from './parade-fence.js';
 import { addInstancedModelParts, addModelParts } from './model-parts.js';
 import { PARK_BRAND, PARK_GLOW_BLUE } from './park-brand.js';
 import { nonSlipMaterial } from './ride-surfaces.js';
@@ -206,9 +207,10 @@ export function createPrehistoricParade(scene, details, playCall = () => {}, pla
     carousel.add(patch);
     dapples.push(patch);
   }
+  const fence = createParadeFence(scene, details?.paradeFence);
   let nextCall = 0, nextRustle = 0;
   return {
-    carousel, tent, seats, restraints,
+    carousel, tent, seats, restraints, fence,
     update(time, listener, running, daylight, reduceMotion = false, elapsed = 0) {
       const ramp = Math.max(0, Math.min(1, elapsed / PARADE_RAMP_SECONDS, (PARADE_CYCLE_SECONDS - elapsed) / PARADE_RAMP_SECONDS));
       const envelope = ramp * ramp * (3 - 2 * ramp);

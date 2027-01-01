@@ -95,8 +95,8 @@ test('rain traction protection is limited to ride boarding surfaces and ramps', 
       assert.equal(isWetFooting('rain', a.x, z), false);
     }
     assert.equal(onRideApproach(a.x + a.width / 2 + 0.01, a.z), false);
-    assert.equal(isWetFooting('rain', a.x, a.z + 0.3), true);
-    assert.equal(isWetFooting('clear', a.x, a.z + 0.3), false);
+    assert.equal(isWetFooting('rain', a.x + a.width / 2 + 0.1, a.z), true);
+    assert.equal(isWetFooting('clear', a.x + a.width / 2 + 0.1, a.z), false);
   }
 });
 

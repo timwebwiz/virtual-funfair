@@ -8,6 +8,14 @@ float natureCos(float angle) {
   return 1.0 - a2 / 2.0 + a2 * a2 / 24.0 - a2 * a2 * a2 / 720.0 + a2 * a2 * a2 * a2 / 40320.0;
 }
 
+float rideSin(float angle) {
+  while (angle > 3.141592654) angle -= 6.283185307;
+  while (angle < -3.141592654) angle += 6.283185307;
+  if (angle > 1.570796327) angle = 3.141592654 - angle;
+  if (angle < -1.570796327) angle = -3.141592654 - angle;
+  return natureSin(angle);
+}
+
 void build(int kind) {
   if (kind == 0) {
     for (int layer = 0; layer < 2; layer++) {
@@ -566,6 +574,74 @@ void build(int kind) {
       for (int rib = 0; rib < 4; rib++)
         part(0, 2, side * (1.72 + rib * 0.20), 0.53, 1.25, 0.045, 0.18, 0.055, side * -0.35);
     }
+  } else if (kind == 49) {
+    // Radial panels close the whole circumference; boarding steps climb over them.
+    for (int i = 0; i < 24; i++) {
+      float start = (i - 12) * 0.261799388;
+      part(0, i % 2, start, 0.261799388, 0.9144, 1, 1, 1, 0);
+    }
+    // Six wooden treads descend outwards from the three-foot deck.
+    for (int i = 0; i < 6; i++)
+      part(1, 0, 0, 0.9144 - i * 0.1524, (i + 0.5) * 0.6, 3.0, 0.16, 0.6, 0);
+  } else if (kind == 50) {
+    // Cycle-synchronized lift, pitch, roll and yaw; the envelope rests at both ends.
+    for (int i = 0; i <= 100; i++) {
+      float u = i / 100.0;
+      float speed = 16.0 * u * u * (1.0 - u) * (1.0 - u);
+      float lift = speed * (1.9 + 0.2 * rideSin(25.132741229 * u));
+      float pitch = 0.16 * speed * rideSin(25.132741229 * u);
+      float roll = 0.14 * speed * rideSin(37.699111843 * u);
+      float yaw = 0.12 * speed * rideSin(25.132741229 * u + 0.7);
+      part(0, 0, u, lift, pitch, 1 + yaw, 1, 1, roll);
+    }
+  } else if (kind == 51) {
+    // Prehistoric Parade safety fence around the 25 m perimeter with one front gate.
+    // Groups: fence, left leaf (hinge-relative), right leaf (hinge-relative), gate frame.
+    // Colors: dark green steel, gold, maroon, cream. Sizes are full box dimensions.
+    for (int side = 0; side < 5; side++) {
+      // Sides 0-2 are left, right and back; 3-4 flank the gate.
+      int bays = side < 3 ? 10 : 4;
+      float length = side < 3 ? 25.0 : 10.5;
+      float bay = length / bays;
+      float start = side == 4 ? 2.0 : -12.5;
+      bool alongZ = side < 2;
+      float fixedAt = side == 0 ? -12.5 : (side == 2 ? -12.5 : 12.5);
+      for (int i = 0; i <= bays; i++) {
+        float at = start + i * bay;
+        float x = alongZ ? fixedAt : at;
+        float z = alongZ ? at : fixedAt;
+        part(0, 0, x, 0.65, z, 0.14, 1.3, 0.14, 0);
+        part(0, 1, x, 1.34, z, 0.2, 0.08, 0.2, 0);
+        if (i == bays) continue;
+        float mid = at + bay / 2;
+        float mx = alongZ ? fixedAt : mid;
+        float mz = alongZ ? mid : fixedAt;
+        part(0, 0, mx, 0.18, mz, alongZ ? 0.07 : bay, 0.07, alongZ ? bay : 0.07, 0);
+        part(0, 1, mx, 1.15, mz, alongZ ? 0.09 : bay, 0.09, alongZ ? bay : 0.09, 0);
+        int pickets = int(bay / 0.25);
+        for (int p = 1; p < pickets; p++) {
+          float offset = at + p * bay / pickets;
+          part(0, 0, alongZ ? fixedAt : offset, 0.66, alongZ ? offset : fixedAt, 0.045, 1.0, 0.045, 0);
+        }
+      }
+    }
+    for (int leaf = 1; leaf <= 2; leaf++) {
+      float dir = leaf == 1 ? 1.0 : -1.0;
+      for (int p = 0; p <= 8; p++)
+        part(leaf, 0, dir * (0.05 + p * 0.235), 0.72, 0, 0.05, 1.16, 0.05, 0);
+      part(leaf, 0, dir * 0.99, 0.2, 0, 1.94, 0.09, 0.08, 0);
+      part(leaf, 1, dir * 0.99, 1.28, 0, 1.94, 0.1, 0.09, 0);
+      part(leaf, 1, dir * 0.99, 0.95, -0.07, 1.5, 0.07, 0.05, 0);
+      part(leaf, 3, dir * 1.9, 0.95, 0.07, 0.12, 0.18, 0.08, 0);
+    }
+    for (int side = -1; side <= 1; side += 2) {
+      part(3, 2, side * 2.1, 1.4, 12.5, 0.2, 2.8, 0.2, 0);
+      part(3, 1, side * 2.1, 2.88, 12.5, 0.28, 0.16, 0.28, 0);
+    }
+    part(3, 2, 0, 2.65, 12.5, 4.0, 0.14, 0.14, 0);
+    part(3, 3, 0, 2.35, 12.5, 2.8, 0.46, 0.08, 0);
+    part(3, 1, 0, 2.6, 12.5, 2.9, 0.05, 0.1, 0);
+    part(3, 1, 0, 2.1, 12.5, 2.9, 0.05, 0.1, 0);
   } else if (kind >= 100 && kind <= 116) {
     // Counter-rotation samples keep the hanging capsule level as the wheel turns.
     float angle = (kind - 100) * 0.3926990817;

@@ -6,12 +6,13 @@ import { createEyeReflections } from './eye-reflections.js';
 import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat, effectiveMood, IDLE_EMOTE, balanceFor, stumbleRate, slopeSpeed, cognitiveLoad, focusState } from './playerstate.js';
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
 import { detectDevice, pollGamepad, QualityGovernor, applyParkQuality } from './device.js';
-import { Needs, FACILITIES, RIDES, BUMBLEBEE, WEB_SLINGER, TEA_PARTY, MEGASAURUS, PREHISTORIC_PARADE, RIDE_APPROACHES, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, isWetFooting, scoreTiming, rideNameInSentence } from './activities.js';
+import { Needs, FACILITIES, RIDES, BUMBLEBEE, WEB_SLINGER, TEA_PARTY, MEGASAURUS, PREHISTORIC_PARADE, RIDE_APPROACHES, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, elevatedBoardingHeight, paradeFenceBlocks, isWetFooting, scoreTiming, rideNameInSentence } from './activities.js';
 import { advanceMegasaurus, createMegasaurusCabin, createMegasaurusSupports, createMegasaurusTheme } from './megasaurus.js';
 import { createPrehistoricParade } from './prehistoric-parade.js';
 import { createBumblebee, createBumblebeeClock } from './bumblebee.js';
 import { createWebSlinger } from './web-slinger.js';
 import { createTeaParty } from './tea-party.js';
+import { createRideClock } from './ride-clock.js';
 import { nonSlipMaterial } from './ride-surfaces.js';
 import { createRideSigns } from './ride-signage.js';
 import { paradeTravel, advanceParadeAngle, createParadeClock } from './parade-motion.js';
@@ -30,6 +31,7 @@ import { createParkAudio } from './park-audio.js';
 import { canJoinParade, createParkMascot, PARADE_JOIN_RANGE } from './park-mascot.js';
 import { createParkCameras, renderCameraView } from './park-cameras.js';
 
+const footingAt = (x, z) => Math.max(heightAt(x, z), elevatedBoardingHeight(x, z));
 const dev = detectDevice();
 import { initCustomizer } from './customizer.js';
 
@@ -239,7 +241,7 @@ function start(name, models) {
   const webSlinger = createWebSlinger(scene, parkDetails);
   const teaParty = createTeaParty(scene, parkDetails);
   const beeClock = createBumblebeeClock();
-  let spiderElapsed = 0, teaElapsed = 0;
+  const spiderClock = createRideClock(WEB_SLINGER.cycleSeconds), teaClock = createRideClock(TEA_PARTY.cycleSeconds);
   const teaAngles = Array(TEA_PARTY.cars).fill(0);
   const parkCameras = createParkCameras(scene, cabins, paradeSeats, innerWidth / innerHeight);
   addEventListener('resize', () => parkCameras.resize(innerWidth / innerHeight));
@@ -402,8 +404,9 @@ function start(name, models) {
     }
     scene.add(pathEdges);
   };
-  RIDE_APPROACHES.forEach(buildRideApproach);
-  for (const barrier of RIDE_BARRIERS) {
+  RIDE_APPROACHES.filter(({ ride }) => !['bumblebee', 'webSlinger', 'teaParty'].includes(ride)).forEach(buildRideApproach);
+  // The Prehistoric Parade has its own modeled safety fence and gate.
+  for (const barrier of RIDE_BARRIERS.filter(({ ride }) => ride !== 'carousel')) {
     const material = new THREE.MeshStandardMaterial({ color: '#f1b51c', roughness: 0.6, metalness: 0.25 });
     for (const y of [0.28, 0.68, 1.08]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(barrier.width, 0.12, barrier.length), material);
@@ -636,7 +639,7 @@ function start(name, models) {
     $('parkAnnouncementsToggle').textContent = '📣 Ride announcements: Off';
     $('parkAnnouncementsToggle').setAttribute('aria-pressed', 'false');
     voice.disable(); $('voiceListen').disabled = true;
-    if (riding) { const r = RIDES[riding]; riding = null; activity = ''; me.position.set(r.x, heightAt(r.x, r.z), r.z); vy = 0; }
+    if (riding) { const r = RIDES[riding]; riding = null; activity = ''; me.position.set(r.x, footingAt(r.x, r.z), r.z); vy = 0; }
     $('hud').textContent = moderationMessage || 'Disconnected from the park. Refresh to reconnect.';
   };
   ws.onmessage = e => {
@@ -654,12 +657,9 @@ function start(name, models) {
         paradeElapsed = paradeClock.advance(0);
       }
       beeClock.sync(rideOperations.bumblebee);
-      if (rideOperations.webSlinger?.phase === 'running') spiderElapsed = rideOperations.webSlinger.elapsed ?? 0;
-      else if (rideOperations.webSlinger?.phase !== 'stopped') spiderElapsed = 0;
+      spiderClock.sync(rideOperations.webSlinger);
+      teaClock.sync(rideOperations.teaParty);
       const teaOp = rideOperations.teaParty;
-      if (teaOp?.phase === 'running') teaElapsed = teaOp.elapsed ?? 0;
-      else if (teaOp?.phase === 'unloading') teaElapsed = TEA_PARTY.cycleSeconds;
-      else if (teaOp?.phase !== 'stopped') teaElapsed = 0;
       if (teaOp?.cups) teaOp.cups.forEach((cup, i) => {
         const difference = Math.atan2(Math.sin(cup.angle - teaAngles[i]), Math.cos(cup.angle - teaAngles[i]));
         teaAngles[i] += difference * 0.6;
@@ -726,7 +726,7 @@ function start(name, models) {
         if (m.accountTickets && Number.isSafeInteger(m.ticketsRemaining)) $('ticketBalance').textContent = `${m.ticketsRemaining} virtual tickets`;
         $('hud').textContent = `Boarding is open for ${rideNameInSentence(RIDES[riding])}. ${m.ticketCost} tickets spent; ${m.ticketsRemaining} remain. Two different operators will check restraints before dispatch.`;
       }
-      else { rideHudStage = ''; activity = ''; $('teaSteer').value = '0'; me.position.set(m.x, heightAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
+      else { rideHudStage = ''; activity = ''; $('teaSteer').value = '0'; me.position.set(m.x, footingAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
     }
     else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture, parkDetails?.avatar); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; delete u.parts; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
     else if (m.t === 'move') { const g = others.get(m.id); if (g) Object.assign(g.userData, { tx: m.x, ty: m.y || 0, tz: m.z, try: m.ry, s: m.s }); }
@@ -773,7 +773,7 @@ function start(name, models) {
   const paradeEmotes = { paradeWave: 'wave', paradeCheer: 'cheer', paradeDance: 'dance' };
   const startActivity = action => {
     if (Object.hasOwn(paradeEmotes, action)) {
-      if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
+      if (meDown || riding || carryingId() || me.position.y - footingAt(me.position.x, me.position.z) > 0.1) {
         $('hud').textContent = 'Stand on the ground and put down any crate before joining the parade.';
         return;
       }
@@ -786,7 +786,7 @@ function start(name, models) {
       return;
     }
     if (['armbandKiosk', 'guestServices', 'securityCheckpoint', 'fossilCompass'].includes(action)) {
-      if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
+      if (meDown || riding || carryingId() || me.position.y - footingAt(me.position.x, me.position.z) > 0.1) {
         $('hud').textContent = 'Stand on the ground and put down any crate before using park services.'; return;
       }
       const result = parkEntry.interact(action, me.position);
@@ -797,14 +797,14 @@ function start(name, models) {
     }
     if (action === 'observe') { $('hud').textContent = nature.observe(me.position); return; }
     if (action === 'greetMascot') {
-      if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
+      if (meDown || riding || carryingId() || me.position.y - footingAt(me.position.x, me.position.z) > 0.1) {
         $('hud').textContent = 'Stand on the ground and put down any crate before greeting Funfair Flamingo.'; return;
       }
       $('hud').textContent = mascot.greet(me.position);
       return;
     }
     if (['insects', 'exhibit', 'tourStart', 'tourNext', 'workshopStart', 'workshopNext'].includes(action)) {
-      if (meDown || riding || carryingId() || me.position.y - heightAt(me.position.x, me.position.z) > 0.1) {
+      if (meDown || riding || carryingId() || me.position.y - footingAt(me.position.x, me.position.z) > 0.1) {
         $('hud').textContent = 'Stand on the ground and put down any crate before using nature activities.'; return;
       }
       const actions = {
@@ -821,7 +821,7 @@ function start(name, models) {
     }
     if (action === 'stop') { cancelActivity(); return; }
     if (meDown || riding || carryingId()) { $('hud').textContent = 'Stand up and put down any crate before starting an activity.'; return; }
-    if (me.position.y - heightAt(me.position.x, me.position.z) > 0.1) { $('hud').textContent = 'Land before starting an activity.'; return; }
+    if (me.position.y - footingAt(me.position.x, me.position.z) > 0.1) { $('hud').textContent = 'Land before starting an activity.'; return; }
     if (action === 'climb' && (!nearLadder(me.position) || meHurt)) { $('hud').textContent = 'Approach the climbing frame without an injury to climb.'; return; }
     if (Object.hasOwn(RIDES, action)) {
       const r = RIDES[action], fault = rideFault[Object.keys(RIDES).indexOf(action)];
@@ -876,7 +876,7 @@ function start(name, models) {
     if (k === 'r') callMaint();
     if (k === 'l') dropLitter();
   });
-  const jump = () => { if (!activity && !riding && me.position.y - heightAt(me.position.x, me.position.z) <= 0.001 && !meDown && !meHurt && !vitals.winded && vitals.stamina > 10) { vy = stats.jump * (carryingId() ? 0.7 : 1); vitals.stamina -= 8; } };
+  const jump = () => { if (!activity && !riding && me.position.y - footingAt(me.position.x, me.position.z) <= 0.001 && !meDown && !meHurt && !vitals.winded && vitals.stamina > 10) { vy = stats.jump * (carryingId() ? 0.7 : 1); vitals.stamina -= 8; } };
   const shout = () => { if (meDown) return; act('shout'); $('hud').textContent = 'You shouted! Security may come over.'; };
   const faint = () => { if (meDown) return; act('faint'); meDown = true; setDown(me, true); $('hud').textContent = 'You fainted. Wait for a medic.'; };
   const callMaint = () => { act('maint'); $('hud').textContent = 'You called maintenance. Help is on the way.'; };
@@ -1072,6 +1072,7 @@ function start(name, models) {
       }
       const bx = me.position.x, bz = me.position.z;
       collide(me.position);
+      if (paradeFenceBlocks({ x: px, z: pz }, me.position, rideOperations.carousel?.phase)) { me.position.x = px; me.position.z = pz; }
       if (sprinting && Math.hypot(me.position.x - bx, me.position.z - bz) > 0.1 && Math.random() < tripChance(stats) * dt * 10 && vitals.trip()) { speedNow *= 0.3; $('hud').textContent = 'You stumbled over an obstacle!'; }
       turn(me, Math.atan2(wx, wz), 0.25);
     } else { speedNow = 0; slopeNow = 0; mudNow = onMud(me.position.x, me.position.z); }
@@ -1095,13 +1096,11 @@ function start(name, models) {
     wheelTargetAngle = advanceMegasaurus(wheel, cabins, wheelTargetAngle, rideOperations.wheel?.phase === 'running', dt, parkDetails?.cabinMotion);
     const beeRunning = rideOperations.bumblebee?.phase === 'running';
     bumblebee.update(beeClock.advance(dt), rideOperations.bumblebee?.cycle || 1);
-    if (rideOperations.webSlinger?.phase === 'running') spiderElapsed = Math.min(WEB_SLINGER.cycleSeconds, spiderElapsed + dt);
-    webSlinger.update(spiderElapsed, rideOperations.webSlinger?.cycle || 1);
+    webSlinger.update(spiderClock.advance(dt), rideOperations.webSlinger?.cycle || 1);
     if (rideOperations.teaParty?.phase === 'running') {
-      teaElapsed = Math.min(TEA_PARTY.cycleSeconds, teaElapsed + dt);
       rideOperations.teaParty.cups?.forEach((cup, i) => { teaAngles[i] += cup.speed * dt; });
     }
-    teaParty.update(teaElapsed, teaAngles, rideOperations.teaParty?.phase, dt);
+    teaParty.update(teaClock.advance(dt), teaAngles, rideOperations.teaParty?.phase, dt);
     const nextParadeElapsed = paradeClock.advance(dt);
     if (paradeTargetAngle !== null) {
       if (rideOperations.carousel?.phase === 'running') {
@@ -1114,6 +1113,7 @@ function start(name, models) {
     const night = clockMin < 360 || clockMin > 1200, dusk = (clockMin > 1020 && clockMin <= 1200) || (clockMin >= 360 && clockMin < 480);
     const lit = night ? 0.25 : dusk ? 0.6 : 1;
     parade.update(t, me.position, rideOperations.carousel?.phase === 'running', lit * (weather === 'rain' ? 0.5 : 1), dev.reduceMotion, paradeElapsed);
+    parade.fence.update(t, rideOperations.carousel?.phase, dev.reduceMotion);
     if (riding) {
       const seat = riding === 'wheel' ? cabins[rideSeat] : riding === 'carousel' ? paradeSeats[rideSeat] : riding === 'bumblebee' ? bumblebee.seats[rideSeat] : riding === 'webSlinger' ? webSlinger.seats[rideSeat] : teaParty.seats[rideSeat];
       seat.getWorldPosition(me.position);
@@ -1121,7 +1121,7 @@ function start(name, models) {
       if (riding === 'carousel') me.rotation.y = carousel.rotation.y + seat.rotation.y;
       vy = 0;
     }
-    const floorY = heightAt(me.position.x, me.position.z) + (meDown ? 0.25 : 0);
+    const floorY = footingAt(me.position.x, me.position.z) + (meDown ? 0.25 : 0);
     if (!riding && activity !== 'climb') { vy -= 18 * dt; me.position.y = Math.max(floorY, me.position.y + vy * dt); if (me.position.y === floorY) vy = 0; }
     nature.update(t, me.position, dev.reduceMotion);
     megasaurusTheme.update(t, me.position, dev.reduceMotion);

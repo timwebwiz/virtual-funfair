@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { heightAt } from './terrain.js';
-import { POND, TREES, HABITATS, FLOWER_OFFSETS, BURROW_OFFSET, GRASS_PATCHES } from './nature-layout.js';
-import { addModelParts, animateWaterParts } from './model-parts.js';
+import { POND, TREES, HABITATS, FLOWER_OFFSETS, BURROW_OFFSET, GRASS_PATCHES, isGrassy } from './nature-layout.js';
+import { addInstancedModelParts, addModelParts, animateWaterParts } from './model-parts.js';
 
 const material = (color, options = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...options });
 const green = material('#3e793d'), leaves = material('#5b9947'), bark = material('#715039');
@@ -26,11 +26,8 @@ function animal(kind, model) {
     const wings = kind === 'bird' ? [-1, 1].map(side => {
       const wing = new THREE.Group(); wing.position.set(side * 0.2, 0.39, 0); body.add(wing); return wing;
     }) : [];
-    for (const [group, color, x, y, z, sx, sy, sz, rotation] of model) {
-      const parent = group === 0 ? body : wings[group - 1];
-      if (!parent) throw new Error(`Unexpected wing in ${kind} model`);
-      part(parent, sphere, palette[color], x, y, z, sx, sy, sz).rotation.z = rotation;
-    }
+    for (const [index, parent] of [body, ...wings].entries())
+      addInstancedModelParts(parent, model.filter(part => part[0] === index), palette, 'scriptedWildlife');
     return { root, body, wings, kind };
   }
   part(body, sphere, fur, 0, 0.34, 0, 0.25, 0.25, 0.39);
@@ -64,12 +61,26 @@ function animal(kind, model) {
 
 export function createNature(scene, models = null, details = null) {
   const group = new THREE.Group(); scene.add(group);
-  for (const tree of TREES) {
+  const treePalette = [bark, green, leaves, material('#6ca55c')];
+  for (const [index, tree] of TREES.entries()) {
     const g = new THREE.Group(); g.position.set(tree.x, heightAt(tree.x, tree.z), tree.z); group.add(g);
     part(g, new THREE.CylinderGeometry(0.28, 0.48, 4, 10), bark, 0, 2, 0);
-    if (details) addModelParts(g, details.tree, [bark, green, leaves, material('#6ca55c')], 'scriptedTree');
+    const pine = index % 3 === 0;
+    if (details) {
+      const canopy = addInstancedModelParts(g, pine ? details.pine : details.tree, treePalette, 'scriptedTree');
+      canopy.userData.species = pine ? 'pine' : 'broadleaf';
+      canopy.rotation.y = index * 2.399963;
+      canopy.scale.set(0.9 + (index % 4) * 0.06, 0.96 + (index % 3) * 0.04, 0.94 + (index % 5) * 0.035);
+    }
     else for (const [x, y, z, r] of [[0, 4.7, 0, 1.8], [-1, 4.3, 0.4, 1.25], [1, 4.5, -0.3, 1.35], [0, 5.7, 0, 1.3]]) {
       part(g, new THREE.IcosahedronGeometry(r, 1), y > 5 ? leaves : green, x, y, z);
+    }
+    const bx = tree.x + (index % 2 ? 2.2 : -2.2), bz = tree.z + 1.6;
+    if (details && isGrassy(bx, bz)) {
+      const bush = new THREE.Group(); bush.position.set(bx, heightAt(bx, bz), bz); group.add(bush);
+      bush.rotation.y = index * 1.7;
+      bush.scale.set(0.85 + (index % 4) * 0.1, 0.85 + (index % 3) * 0.12, 0.9 + (index % 5) * 0.06);
+      addInstancedModelParts(bush, details.shrub, treePalette, 'scriptedShrub');
     }
   }
   const pond = new THREE.Group(); pond.position.set(POND.x, heightAt(POND.x, POND.z), POND.z); group.add(pond);
@@ -78,29 +89,48 @@ export function createNature(scene, models = null, details = null) {
   const ripples = details ? addModelParts(pond, details.water, [
     material('#a8d7dc', { roughness: 0.3 }), material('#78b8c5', { roughness: 0.3 })
   ], 'scriptedWater') : null;
-  const geometry = details ? new THREE.ConeGeometry(1, 2, 4, 1) : new THREE.ConeGeometry(0.23, 0.65, 5), transform = new THREE.Object3D();
+  const geometry = details ? new THREE.ConeGeometry(1, 2, 4, 1, true) : new THREE.ConeGeometry(0.23, 0.65, 5, 1, true), transform = new THREE.Object3D();
   const palette = [material('#578a37'), material('#76a748'), material('#96b65d')];
   const blades = details ? details.grass : [[0, 0, 0, 0.32, 0, 1, 1, 1, 0]];
-  palette.forEach((mat, color) => {
-    const own = blades.filter(p => p[1] === color);
-    if (!own.length) return;
-    const mesh = new THREE.InstancedMesh(geometry, mat, GRASS_PATCHES.length * own.length);
-    mesh.name = 'scriptedGrass'; mesh.frustumCulled = false; mesh.receiveShadow = true;
-    let index = 0;
-    GRASS_PATCHES.forEach((patch, i) => {
-      const scale = 0.8 + (i % 5) * 0.18;
-      for (const [, , x, y, z, sx, sy, sz, rotation] of own) {
-        transform.position.set(patch.x + x, heightAt(patch.x, patch.z) + y * scale, patch.z + z);
-        transform.scale.set(sx, sy * scale, sz); transform.rotation.set(0, 0, rotation);
-        transform.updateMatrix(); mesh.setMatrixAt(index++, transform.matrix);
-      }
-    });
-    mesh.instanceMatrix.needsUpdate = true; group.add(mesh);
+  const chunks = new Map();
+  GRASS_PATCHES.forEach((patch, i) => {
+    const key = `${Math.floor(patch.x / 16)},${Math.floor(patch.z / 16)}`;
+    if (!chunks.has(key)) chunks.set(key, []);
+    chunks.get(key).push({ ...patch, i });
   });
+  for (const patches of chunks.values()) {
+    palette.forEach((mat, color) => {
+      const own = blades.filter(p => p[1] === color);
+      if (!own.length) return;
+      const mesh = new THREE.InstancedMesh(geometry, mat, patches.length * own.length);
+      mesh.name = 'scriptedGrass'; mesh.receiveShadow = true;
+      let index = 0;
+      patches.forEach((patch) => {
+        const scale = 0.8 + (patch.i % 5) * 0.12;
+        const angle = (patch.i % 17) * Math.PI / 17, cos = Math.cos(angle), sin = Math.sin(angle);
+        for (const [, , x, y, z, sx, sy, sz, rotation] of own) {
+          const px = patch.x + x * cos - z * sin, pz = patch.z + x * sin + z * cos;
+          if (!isGrassy(px, pz)) continue;
+          transform.position.set(px, heightAt(px, pz) + y * scale, pz);
+          transform.scale.set(sx, sy * scale, sz); transform.rotation.set(0, angle, rotation);
+          transform.updateMatrix(); mesh.setMatrixAt(index++, transform.matrix);
+        }
+      });
+      mesh.count = index;
+      if (!index) return;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      group.add(mesh);
+    });
+  }
 
   const flowerColors = [material('#e9b63b'), material('#c77fbb'), material('#f4e3a8')];
   const makeFlower = (x, z, parent = group) => {
     const g = new THREE.Group(); g.position.set(x, heightAt(x, z), z); parent.add(g);
+    if (details) {
+      addInstancedModelParts(g, details.flower, [green, flowerColors[1], flowerColors[0]], 'scriptedFlower');
+      return g;
+    }
     part(g, new THREE.CylinderGeometry(0.025, 0.035, 0.55, 6), green, 0, 0.275, 0);
     for (let i = 0; i < 5; i++) {
       const angle = i * Math.PI * 2 / 5;

@@ -1,32 +1,80 @@
+float natureSin(float angle) {
+  float a2 = angle * angle;
+  return angle * (1.0 - a2 / 6.0 + a2 * a2 / 120.0 - a2 * a2 * a2 / 5040.0 + a2 * a2 * a2 * a2 / 362880.0);
+}
+
+float natureCos(float angle) {
+  float a2 = angle * angle;
+  return 1.0 - a2 / 2.0 + a2 * a2 / 24.0 - a2 * a2 * a2 / 720.0 + a2 * a2 * a2 * a2 / 40320.0;
+}
+
 void build(int kind) {
   if (kind == 0) {
-    part(0, 0, 0, 0.23, 0, 0.045, 0.23, 0.035, 0);
-    part(0, 1, -0.10, 0.20, 0, 0.04, 0.21, 0.03, 0.35);
-    part(0, 2, 0.10, 0.21, 0, 0.04, 0.22, 0.03, -0.35);
-    part(0, 1, 0.02, 0.17, 0.08, 0.035, 0.18, 0.03, 0.18);
-    part(0, 2, -0.06, 0.15, -0.07, 0.035, 0.16, 0.03, -0.5);
-    part(0, 0, 0.07, 0.19, -0.05, 0.04, 0.2, 0.03, 0.5);
-    part(0, 1, -0.02, 0.13, 0.1, 0.03, 0.14, 0.03, -0.2);
-    part(0, 2, 0.12, 0.14, 0.06, 0.03, 0.15, 0.03, 0.3);
-    for (int row = -1; row <= 1; row++) {
-      for (int column = -1; column <= 1; column++) {
-        int variation = (row * row + column * column) % 3;
-        int color = (row + column + 2) % 3;
-        float height = 0.17 + variation * 0.035;
-        float width = 0.045 + variation * 0.006;
-        float lean = (column - row) * 0.12;
-        part(0, color, column * 0.11, height, row * 0.11, width, height, width * 0.75, lean);
+    for (int layer = 0; layer < 2; layer++) {
+      float ox = layer * 0.08, oz = layer * -0.06;
+      part(0, 0, ox, 0.23, oz, 0.045, 0.23, 0.035, 0);
+      part(0, 1, -0.10 + ox, 0.20, oz, 0.04, 0.21, 0.03, 0.35);
+      part(0, 2, 0.10 + ox, 0.21, oz, 0.04, 0.22, 0.03, -0.35);
+      part(0, 1, 0.02 + ox, 0.17, 0.08 + oz, 0.035, 0.18, 0.03, 0.18);
+      part(0, 2, -0.06 + ox, 0.15, -0.07 + oz, 0.035, 0.16, 0.03, -0.5);
+      part(0, 0, 0.07 + ox, 0.19, -0.05 + oz, 0.04, 0.2, 0.03, 0.5);
+      part(0, 1, -0.02 + ox, 0.13, 0.1 + oz, 0.03, 0.14, 0.03, -0.2);
+      part(0, 2, 0.12 + ox, 0.14, 0.06 + oz, 0.03, 0.15, 0.03, 0.3);
+      for (int row = 0; row < 4; row++) {
+        for (int column = 0; column < 4; column++) {
+          int variation = (row * row + column * column) % 3;
+          int color = (row + column + 4) % 3;
+          float height = 0.15 + variation * 0.03;
+          float width = 0.065 + variation * 0.008;
+          float lean = (column - row) * 0.10;
+          part(0, color, (column - 1.5) * 0.27 + ox, height, (row - 1.5) * 0.27 + oz, width, height, width * 0.7, lean);
+        }
       }
     }
-  } else if (kind == 1) {
-    part(0, 0, -0.65, 3.65, 0, 0.11, 0.95, 0.11, 0.8);
-    part(0, 0, 0.65, 3.75, 0, 0.11, 0.95, 0.11, -0.8);
-    part(0, 1, 0, 4.65, 0, 1.65, 1.35, 1.50, 0);
-    part(0, 2, -1.05, 4.35, 0.4, 1.05, 1.05, 1.0, 0);
-    part(0, 1, 1.0, 4.45, -0.3, 1.1, 1.0, 1.0, 0);
-    part(0, 2, 0, 5.65, 0, 1.20, 1.05, 1.20, 0);
-    part(0, 3, -0.55, 5.1, 1.0, 0.65, 0.55, 0.48, 0);
-    part(0, 3, 0.65, 5.25, 0.7, 0.60, 0.50, 0.50, 0);
+  } else if (kind == 1 || kind == 38) {
+    float layer = kind == 38 ? 1.0 : 0.0;
+    for (int b = 0; b < 10; b++) {
+      float angle = (b - 5) * 0.60 + (b % 4) * 0.07 + layer * 0.22;
+      float dx = natureCos(angle), dz = natureSin(angle);
+      for (int step = 1; step <= 3; step++) {
+        float distance = step * (0.32 + (b % 3) * 0.025);
+        float y = 1.9 + step * 0.25 + (b % 3) * 0.11 + layer * 0.09;
+        part(0, 0, dx * distance, y, dz * distance, 0.07, 0.22, 0.07, -dx * 0.8);
+        for (int leaf = 0; leaf < 7; leaf++) {
+          float a = (leaf - 3) * 0.85 + (b % 2) * 0.12;
+          float spread = 0.18 + (leaf % 3) * 0.07;
+          part(0, 1 + (b + step + leaf) % 3, dx * distance + natureCos(a) * spread,
+            y + (leaf % 4) * 0.14 + (b % 4) * 0.04, dz * distance + natureSin(a) * spread,
+            0.13 + (leaf % 3) * 0.02, 0.20 + (b % 3) * 0.025, 0.065, natureCos(a) * 1.0);
+        }
+      }
+    }
+    for (int b = 0; b < 12; b++) {
+      float angle = (b - 6) * 0.48 + (b % 3) * 0.055 + layer * 0.18;
+      float dx = natureCos(angle), dz = natureSin(angle);
+      for (int step = 1; step <= 4; step++) {
+        float distance = step * (0.32 + (b % 4) * 0.025);
+        float y = 3.1 + step * 0.22 + (b % 4) * 0.14 + layer * 0.09;
+        part(0, 0, dx * distance, y, dz * distance, 0.08, 0.24, 0.08, -dx * 0.7);
+        for (int leaf = 0; leaf < 10; leaf++) {
+          float a = (leaf - 5) * 0.6 + (b % 3) * 0.08;
+          float spread = 0.22 + (leaf % 3) * 0.07;
+          part(0, 1 + (b + step + leaf) % 3, dx * distance + natureCos(a) * spread,
+            y + 0.05 + (leaf % 4) * 0.16 + (b % 4) * 0.04, dz * distance + natureSin(a) * spread,
+            0.13 + (leaf % 3) * 0.02, 0.20 + (b % 3) * 0.025, 0.065, natureCos(a) * 1.0);
+        }
+      }
+    }
+    for (int b = 0; b < 12; b++) {
+      float angle = (b - 6) * 0.48 + (b % 4) * 0.06 + layer * 0.18;
+      float dx = natureCos(angle), dz = natureSin(angle);
+      for (int leaf = 0; leaf < 12; leaf++) {
+        float distance = 0.25 + (leaf % 4) * 0.28;
+        part(0, 1 + (b + leaf) % 3, dx * distance,
+          4.25 + (leaf / 4) * 0.36 + (b % 4) * 0.11 - (leaf % 4) * 0.13 + layer * 0.09, dz * distance,
+          0.14 + (leaf % 3) * 0.02, 0.21 + (b % 3) * 0.02, 0.07, dx * 0.8);
+      }
+    }
   } else if (kind == 2) {
     part(0, 0, -1.1, 0.15, -0.9, 0.65, 0.012, 0.045, 0);
     part(0, 1, 0.35, 0.15, -1.35, 0.85, 0.012, 0.04, 0);
@@ -372,6 +420,67 @@ void build(int kind) {
       if (i == 32) { c = 0; s = 1; }
       part(0, 0, t, c, s, 1, 1, 1, 0);
     }
+  } else if (kind == 35 || kind == 39) {
+    // Whorls of woody branches bearing individually modeled needles.
+    float layer = kind == 39 ? 1.0 : 0.0;
+    if (kind == 35) part(0, 0, 0, 3.3, 0, 0.16, 2.65, 0.16, 0);
+    for (int level = 0; level < 7; level++) {
+      float y = 1.35 + level * 0.6 + layer * 0.18;
+      float length = 1.85 - level * 0.23;
+      for (int b = 0; b < 8; b++) {
+        float angle = (b - 4) * 0.76 + (level % 2) * 0.27 + (b % 3) * 0.04 + layer * 0.20;
+        float dx = natureCos(angle), dz = natureSin(angle);
+        for (int step = 1; step <= 3; step++) {
+          float distance = length * step / 3.0 * (0.88 + (b % 4) * 0.05);
+          float by = y + step * 0.08 + (b % 3) * 0.07;
+          part(0, 0, dx * distance, by, dz * distance, 0.055, 0.16, 0.055, -dx * 0.9);
+          for (int needle = 0; needle < 4; needle++) {
+            float side = needle < 2 ? -1.0 : 1.0;
+            float shift = (needle % 2 == 0 ? -0.07 : 0.07);
+            part(0, 1 + (b + step + needle) % 3, dx * distance - dz * side * 0.13 + dx * shift,
+              by + 0.08 + (needle % 2) * 0.08, dz * distance + dx * side * 0.13 + dz * shift,
+              0.045, 0.31, 0.045, side * 0.65);
+          }
+        }
+      }
+    }
+    for (int b = 0; b < 8; b++) {
+      float angle = (b - 4) * 0.76 + layer * 0.20;
+      for (int needle = 0; needle < 6; needle++)
+        part(0, 1 + (b + needle) % 3, natureCos(angle) * (0.16 + (needle % 2) * 0.14),
+          5.2 + needle * 0.11 + layer * 0.07, natureSin(angle) * (0.16 + (needle % 2) * 0.14),
+          0.045, 0.30, 0.045, natureCos(angle) * 0.45);
+    }
+  } else if (kind == 36 || kind == 40) {
+    // Branched shrub with separate leaves rather than a solid green mass.
+    float layer = kind == 40 ? 1.0 : 0.0;
+    for (int b = 0; b < 8; b++) {
+      float angle = (b - 4) * 0.76 + (b % 3) * 0.07 + layer * 0.24;
+      float dx = natureCos(angle), dz = natureSin(angle);
+      for (int step = 1; step <= 4; step++) {
+        float distance = step * (0.16 + (b % 3) * 0.025);
+        float y = 0.12 + step * 0.17 + (b % 3) * 0.08 + layer * 0.05;
+        part(0, 0, dx * distance, y, dz * distance, 0.035, 0.14, 0.035, -dx * 0.65);
+        for (int leaf = 0; leaf < 8; leaf++) {
+          float side = leaf < 4 ? -1.0 : 1.0;
+          float spread = 0.08 + (leaf % 2) * 0.1;
+          part(0, 1 + (b + step + leaf) % 3, dx * distance - dz * side * spread,
+            y + (leaf % 4) * 0.09, dz * distance + dx * side * spread,
+            0.14, 0.21, 0.075, side * 0.7);
+        }
+      }
+    }
+  } else if (kind == 37) {
+    part(0, 0, 0, 0.28, 0, 0.025, 0.28, 0.025, 0);
+    part(0, 0, -0.10, 0.23, 0, 0.06, 0.18, 0.025, -0.8);
+    part(0, 0, 0.10, 0.35, 0.015, 0.06, 0.18, 0.025, 0.8);
+    for (int petal = 0; petal < 8; petal++) {
+      float angle = (petal - 4) * 0.78539816;
+      float dx = natureCos(angle), dz = natureSin(angle);
+      float ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
+      part(0, 1, dx * 0.13, 0.58, dz * 0.13, 0.055 + ax * 0.085, 0.035, 0.055 + az * 0.085, 0);
+    }
+    part(0, 2, 0, 0.61, 0, 0.075, 0.045, 0.075, 0);
   } else if (kind >= 100 && kind <= 116) {
     // Counter-rotation samples keep the hanging capsule level as the wheel turns.
     float angle = (kind - 100) * 0.3926990817;

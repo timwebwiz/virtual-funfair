@@ -1,5 +1,28 @@
 import * as THREE from 'three';
 
+const natureGeometry = new THREE.SphereGeometry(1, 8, 6);
+
+export function addInstancedModelParts(parent, parts, materials, name) {
+  const group = new THREE.Group(), transform = new THREE.Object3D();
+  group.name = name;
+  materials.forEach((material, color) => {
+    const own = parts.filter(part => part[1] === color);
+    if (!own.length) return;
+    const mesh = new THREE.InstancedMesh(natureGeometry, material, own.length);
+    own.forEach(([, , x, y, z, sx, sy, sz, rotation], i) => {
+      transform.position.set(x, y, z);
+      transform.scale.set(sx, sy, sz);
+      transform.rotation.set(0, 0, rotation);
+      transform.updateMatrix();
+      mesh.setMatrixAt(i, transform.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  });
+  parent.add(group);
+  return group;
+}
+
 export function addModelParts(parent, parts, materials, name) {
   const group = new THREE.Group();
   group.name = name;

@@ -19,16 +19,10 @@ test('player stats and park controls are contained in the armband', async () => 
   }
 });
 
-test('demo purchases deduct credits only when affordable and persist in history', () => {
-  const state = new ArmbandState({ balance: 3 });
-  assert.match(state.buy('snack'), /purchased/);
-  assert.equal(state.balance, 0);
-  assert.match(state.buy('drink'), /Not enough/);
-  assert.match(state.buy('unknown'), /Unknown/);
-  assert.equal(state.history.length, 1);
-  const restored = new ArmbandState(JSON.parse(JSON.stringify(state)));
-  assert.equal(restored.balance, 0);
-  assert.deepEqual(restored.history, state.history);
+test('the armband offers no separate demo wallet', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.equal(html.includes('data-buy='), false);
+  assert.equal(new ArmbandState({ balance: 3 }).balance, undefined);
 });
 
 test('hunt stamps require proximity and are awarded once across reloads', () => {

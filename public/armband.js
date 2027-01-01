@@ -7,7 +7,6 @@ export const PLACES = [
   ...FACILITIES
 ];
 export const HUNT = ['wheel', 'carousel', 'game'];
-const ITEMS = { snack: { label: 'Pretend snack', cost: 3 }, drink: { label: 'Pretend drink', cost: 2 } };
 const MOODS = ['neutral', 'happy', 'excited', 'surprised', 'sad', 'angry', 'tired', 'nervous'];
 const place = id => PLACES.find(p => p.id === id);
 const CATEGORIES = ['itinerary', 'feedback', 'park', 'wellness'];
@@ -39,7 +38,6 @@ const wellnessValue = (value, key) => {
 export class ArmbandState {
   constructor(saved = {}) {
     saved = saved && typeof saved === 'object' ? saved : {};
-    this.balance = Number.isInteger(saved.balance) && saved.balance >= 0 && saved.balance <= 20 ? saved.balance : 20;
     this.favorite = place(saved.favorite) ? saved.favorite : 'wheel';
     this.avatarMood = MOODS.includes(saved.avatarMood) ? saved.avatarMood : 'happy';
     this.stamps = Array.isArray(saved.stamps) ? [...new Set(saved.stamps.filter(id => HUNT.includes(id)))] : [];
@@ -77,14 +75,6 @@ export class ArmbandState {
     };
   }
   record(text) { this.history.unshift(text); this.history.length = Math.min(this.history.length, 10); }
-  buy(id) {
-    const item = Object.hasOwn(ITEMS, id) && ITEMS[id];
-    if (!item) return 'Unknown item.';
-    if (this.balance < item.cost) return 'Not enough demo credits.';
-    this.balance -= item.cost;
-    this.record(`${item.label} purchased (${item.cost} demo credits)`);
-    return `${item.label} purchased with demo credits.`;
-  }
   visit(position) {
     let changed = false;
     for (const id of HUNT) {
@@ -228,7 +218,7 @@ export function recommendation({ needs, interest, faults, favorite }) {
   return open ? `Try the open ${RIDES[open].label}.` : 'All rides are closed; try a plaza game.';
 }
 
-export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea, customize, onAccountChange, createShop }) {
+export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea, customize, onAccountChange, createShop, onWallet }) {
   const $ = id => document.getElementById(id);
   let saved;
   try { saved = JSON.parse(localStorage.getItem('vf-armband') || '{}'); } catch { saved = {}; }
@@ -495,7 +485,6 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
     text('armbandRecommend', `Recommendation: ${recommendation({ ...s, favorite: state.favorite })}`);
     drawMap(s.position);
     text('armbandPlaces', `Pink: you · yellow: favorite · blue: places. Distances in game units: ${PLACES.map(p => `${p.label} ${Math.round(Math.hypot(s.position.x - p.x, s.position.z - p.z))}`).join(' · ')}.`);
-    text('armbandBalance', `Balance: ${state.balance} demo credits`);
     text('armbandHunt', HUNT.map(id => `${state.stamps.includes(id) ? '✓' : '○'} ${place(id).label}`).join(' · '));
     text('armbandStats', `${state.stamps.length === HUNT.length ? '🏆 Explorer achievement unlocked!' : `${state.stamps.length}/${HUNT.length} hunt stamps`} · ${Math.floor(s.xp)} XP`);
     text('armbandHistory', state.history.length ? `Recent: ${state.history.join(' · ')}` : 'No activity recorded yet.');
@@ -536,7 +525,6 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
   $('armbandButton').onclick = () => { onOpen(); panel.classList.add('open'); render(); shop?.render(); $('armbandClose').focus(); };
   $('armbandClose').onclick = () => { panel.classList.remove('open'); $('armbandButton').focus(); };
   panel.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') $('armbandClose').click(); });
-  panel.querySelectorAll('[data-buy]').forEach(button => button.onclick = () => { text('armbandPurchase', state.buy(button.dataset.buy)); save(); render(); });
   $('armbandAdd').onclick = () => {
     const input = $('armbandMember');
     const added = state.addMember(input.value);
@@ -554,20 +542,12 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
     snapshot: () => JSON.parse(JSON.stringify(state)),
     anonymousSave,
     enterArea: travelArea,
-    demoBalanceSave: () => {
-      try {
-        const anonymous = JSON.parse(localStorage.getItem('vf-armband') || '{}');
-        anonymous.balance = state.balance;
-        localStorage.setItem('vf-armband', JSON.stringify(anonymous));
-      } catch {}
-    },
+    onWallet,
     replace: serverState => {
       let source = serverState;
       if (!source) { try { source = JSON.parse(localStorage.getItem('vf-armband') || '{}'); } catch { source = {}; } }
-      const demoBalance = serverState ? state.balance : undefined;
       Object.assign(state, new ArmbandState(source));
       if (serverState) {
-        state.balance = demoBalance;
         if (!Object.hasOwn(serverState, 'avatarMood')) state.avatarMood = getState().mood;
         setMood(state.avatarMood);
       } else if (!Object.hasOwn(source, 'avatarMood')) state.avatarMood = getState().mood;
@@ -585,6 +565,7 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
       if (state.visit(s.position)) save();
       if (panel.classList.contains('open')) render();
     },
-    record: message => { state.record(message); save(); if (panel.classList.contains('open')) render(); }
+    record: message => { state.record(message); save(); if (panel.classList.contains('open')) render(); },
+    refreshWallet: alert => account.refreshWallet(alert)
   };
 }

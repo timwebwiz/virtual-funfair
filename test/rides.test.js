@@ -156,7 +156,7 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const firstSeat = await boarded;
   assert.equal(firstSeat.seat, 0);
   assert.equal(firstSeat.ticketCost, 5);
-  assert.equal(firstSeat.ticketsRemaining, 95);
+  assert.equal(firstSeat.ticketsRemaining, 245);
   const observerMoved = nextMessage(a, m => m.t === 'move' && m.x === RIDES.wheel.x && m.z === RIDES.wheel.z);
   b.send(JSON.stringify({ t: 'move', x: RIDES.wheel.x, z: RIDES.wheel.z, ry: 0 }));
   await observerMoved;
@@ -164,7 +164,7 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   b.send(JSON.stringify({ t: 'ride', ride: 'wheel' }));
   const secondBoarding = await secondSeat;
   assert.equal(secondBoarding.seat, 1);
-  assert.equal(secondBoarding.ticketsRemaining, 95);
+  assert.equal(secondBoarding.ticketsRemaining, 245);
   const assistance = nextMessage(a, m => m.t === 'note');
   a.send(JSON.stringify({ t: 'ride-assist', ride: 'wheel' }));
   assert.match((await assistance).text, /operator has been notified/i);

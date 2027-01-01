@@ -59,5 +59,13 @@ export const TREES = [
     HABITATS.every(h => Math.hypot(h.x - x, h.z - z) >= 8) && flowerBeds.every(f => Math.hypot(f.x - x, f.z - z) >= 4))
 ];
 
-// Deliberately dense so every lawn reads as overgrown.
-export const GRASS_PATCHES = scatter(2600, 0.55, 11, isGrassy);
+// A lightly jittered grid avoids the large bare gaps left by random scattering.
+export const GRASS_PATCHES = [];
+for (let x = -77; x <= 77; x++) {
+  for (let z = -77; z <= 77; z++) {
+    const hash = ((x * 73856093) ^ (z * 19349663)) >>> 0;
+    const px = x + ((hash & 255) / 255 - 0.5) * 0.16;
+    const pz = z + (((hash >>> 8) & 255) / 255 - 0.5) * 0.16;
+    if (isGrassy(px, pz)) GRASS_PATCHES.push({ x: px, z: pz });
+  }
+}

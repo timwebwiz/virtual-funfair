@@ -25,9 +25,17 @@ test('nature obstacles are shared by player collision and NPC navigation', () =>
   }
 });
 
-test('grass is abundant, only on open lawn, and the park has no separate nature zone', () => {
-  assert.ok(GRASS_PATCHES.length > 2000);
+test('grass covers open lawn without occupying paths or attractions', () => {
+  assert.ok(GRASS_PATCHES.length > 10000);
   assert.ok(GRASS_PATCHES.every(p => isGrassy(p.x, p.z)));
+  const cells = new Map(GRASS_PATCHES.map(p => [`${Math.round(p.x)},${Math.round(p.z)}`, p]));
+  for (let x = -76; x <= 76; x += 2.5) {
+    for (let z = -76; z <= 76; z += 2.5) {
+      if (!isGrassy(x, z) || ![-1, 1].every(dx => [-1, 1].every(dz => isGrassy(x + dx, z + dz)))) continue;
+      const nearest = cells.get(`${Math.round(x)},${Math.round(z)}`);
+      assert.ok(nearest && Math.hypot(nearest.x - x, nearest.z - z) < 0.83, `uncovered lawn at ${x}, ${z}`);
+    }
+  }
   assert.equal(isGrassy(0, 0), false);
   assert.equal(isGrassy(MEGASAURUS.x, MEGASAURUS.z), false);
   assert.equal(isGrassy(POND.x, POND.z), false);
@@ -122,6 +130,7 @@ test('AngelScript builds usable animated wildlife and reports script errors', as
   const models = buildWildlifeModels(runtime, script);
   assert.equal(models.length, 3);
   assert.ok(models.every(model => model.length >= 18));
+  assert.ok(models[0].length > 70 && models[1].length > models[0].length);
   assert.ok(models[2].some(part => part[0] === 1));
   assert.ok(models[2].some(part => part[0] === 2));
   assert.throws(() => buildWildlifeModels(runtime, 'void build(int kind) { invalid(); }'), /wildlife.*No matching symbol/i);
@@ -132,10 +141,11 @@ test('AngelScript builds usable animated wildlife and reports script errors', as
   globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, fillText() {} }) }) };
   try {
     const nature = createNature(new THREE.Scene(), models);
-    assert.ok(nature.animals[0].body.children.length > 20);
     for (const animal of nature.animals) {
       const model = models[['rabbit', 'squirrel', 'bird'].indexOf(animal.kind)];
-      assert.equal(animal.body.children.filter(child => child.isMesh).length, model.filter(part => part[0] === 0).length);
+      const meshes = animal.body.children.find(child => child.name === 'scriptedWildlife').children;
+      assert.ok(meshes.every(mesh => mesh.isInstancedMesh));
+      assert.equal(meshes.reduce((sum, mesh) => sum + mesh.count, 0), model.filter(part => part[0] === 0).length);
     }
     nature.update(3, { x: 0, z: 0 });
     assert.notEqual(nature.animals[2].wings[0].rotation.z, nature.animals[2].wings[1].rotation.z);
@@ -153,6 +163,27 @@ test('AngelScript details attach to nature, avatar rigs and rotating rides', asy
   const runtime = await createRuntime({ wasmBinary: wasm });
   const details = buildParkDetails(runtime, script);
   for (const kind of ['grass', 'tree', 'water', 'avatar', 'wheel', 'carousel', 'entrance']) assert.ok(details[kind].length > 0);
+  assert.equal(details.grass.length, 48);
+  assert.equal(details.tree.length, 912 * 2);
+  assert.equal(details.tree.filter(part => part[1] === 0).length, 78 * 2);
+  assert.equal(details.pine.filter(part => part[1] === 0).length, 1 + 168 * 2);
+  assert.equal(details.pine.filter(part => part[1] > 0).length, 720 * 2);
+  assert.equal(details.shrub.length, 288 * 2);
+  assert.equal(details.shrub.filter(part => part[1] === 0).length, 32 * 2);
+  for (const [parts, first, second] of [[details.grass, 0, 24], [details.tree, 0, 912], [details.pine, 1, 889], [details.shrub, 0, 288]])
+    assert.notDeepEqual(parts[first].slice(2, 5), parts[second].slice(2, 5));
+  assert.ok(details.flower.length >= 12);
+  for (const kind of ['tree', 'pine', 'shrub'])
+    assert.ok(details[kind].some(part => part[1] === 0) && details[kind].some(part => part[1] > 0));
+  assert.equal(details.flower.filter(part => part[1] === 1).length, 8);
+  for (const [kind, bands] of [['tree', [2.4, 3.4, 4.2, 5]], ['pine', [1.6, 3.2, 4.8, 5.5]], ['shrub', [0.4, 0.8]]]) {
+    for (const y of bands) {
+      const foliage = details[kind].filter(part => part[1] > 0 && Math.abs(part[3] - y) < 0.4);
+      assert.ok(foliage.length >= 20, `${kind} foliage at height ${y}`);
+      assert.ok(foliage.some(part => part[2] > 0.1) && foliage.some(part => part[2] < -0.1));
+      assert.ok(foliage.some(part => part[4] > 0.1) && foliage.some(part => part[4] < -0.1));
+    }
+  }
   assert.ok(details.prehistoricLandscape.length > 20);
   assert.deepEqual([...new Set(details.dinosaur.map(part => part[0]))].sort(), [0, 1, 2, 3]);
   assert.ok(details.dinosaur.length > 30);
@@ -218,11 +249,30 @@ test('AngelScript details attach to nature, avatar rigs and rotating rides', asy
   try {
     const scene = new THREE.Scene(), nature = createNature(scene, null, details);
     const grass = scene.getObjectsByProperty('name', 'scriptedGrass');
-    assert.equal(grass.length, 3);
+    assert.ok(grass.length > 3);
     assert.ok(grass.every(mesh => mesh.isInstancedMesh && mesh.count > 0));
-    assert.ok(grass.every(mesh => mesh.receiveShadow));
-    assert.equal(grass.reduce((total, mesh) => total + mesh.count, 0), GRASS_PATCHES.length * details.grass.length);
+    assert.ok(grass.every(mesh => mesh.receiveShadow && mesh.frustumCulled && mesh.boundingSphere && mesh.geometry.parameters.openEnded));
+    const grassCount = grass.reduce((total, mesh) => total + mesh.count, 0);
+    assert.ok(grassCount > GRASS_PATCHES.length * details.grass.length * 0.9);
+    assert.ok(grassCount <= GRASS_PATCHES.length * details.grass.length);
+    const matrix = new THREE.Matrix4(), position = new THREE.Vector3();
+    for (const mesh of grass) {
+      for (let i = 0; i < mesh.count; i += 73) {
+        mesh.getMatrixAt(i, matrix); position.setFromMatrixPosition(matrix);
+        assert.ok(isGrassy(position.x, position.z));
+        assert.ok(position.y >= heightAt(position.x, position.z));
+      }
+    }
     assert.equal(scene.getObjectsByProperty('name', 'scriptedTree').length, TREES.length);
+    const trees = scene.getObjectsByProperty('name', 'scriptedTree');
+    assert.deepEqual(new Set(trees.map(tree => tree.userData.species)), new Set(['pine', 'broadleaf']));
+    for (const tree of trees) {
+      const model = tree.userData.species === 'pine' ? details.pine : details.tree;
+      assert.ok(tree.children.every(mesh => mesh.isInstancedMesh));
+      assert.equal(tree.children.reduce((sum, mesh) => sum + mesh.count, 0), model.length);
+    }
+    assert.ok(scene.getObjectsByProperty('name', 'scriptedShrub').length > 10);
+    assert.equal(scene.getObjectsByProperty('name', 'scriptedFlower').length, HABITATS.length * FLOWER_OFFSETS.length + 2);
     const ripples = scene.getObjectByName('scriptedWater');
     nature.update(0, { x: 0, z: 0 });
     const before = ripples.children[0].scale.x;

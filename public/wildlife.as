@@ -38,5 +38,22 @@ void build(int kind) {
     } else {
       part(0, 1, 0, 0.34, -0.41, 0.10, 0.10, 0.10, 0);
     }
+    // Short, layered tufts follow the animal's flanks and back.
+    for (int side = -1; side <= 1; side += 2) {
+      for (int row = 0; row < 4; row++) {
+        for (int along = 0; along < 7; along++) {
+          float y = 0.31 + row * 0.065;
+          float x = side * (0.25 - row * 0.016);
+          float z = -0.28 + along * 0.09;
+          part(0, (row + along) % 5 == 0 ? 1 : 0, x, y, z, 0.018, 0.065, 0.014, -side * 0.45);
+        }
+      }
+      if (kind == 1) {
+        for (int row = 0; row < 5; row++)
+          for (int along = 0; along < 4; along++)
+            part(0, (row + along) % 3 == 0 ? 1 : 0, side * (0.16 - along * 0.02),
+              0.43 + row * 0.12, -0.49 - along * 0.025, 0.018, 0.10, 0.015, -side * 0.4);
+      }
+    }
   }
 }

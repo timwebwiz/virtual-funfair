@@ -8,6 +8,7 @@ import { ArmbandState } from './public/armband.js';
 import { PARK_AREAS, PASS_DURATION_MS } from './public/park-passes.js';
 import { RIDES } from './public/activities.js';
 import { TRANSACTION_POLICY } from './transaction-policy.js';
+import { shopItem } from './public/shop-catalog.js';
 
 const scrypt = promisify(scryptCallback);
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -120,6 +121,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     CREATE TABLE IF NOT EXISTS daily_attraction_visits (user_id INTEGER NOT NULL REFERENCES users(id), day TEXT NOT NULL, attraction TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(user_id, day, attraction));
     CREATE TABLE IF NOT EXISTS pass_starter_grants (user_id INTEGER PRIMARY KEY REFERENCES users(id));
     CREATE TABLE IF NOT EXISTS park_passes (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL CHECK(kind IN ('full','area')), area TEXT, activated_at INTEGER, expires_at INTEGER, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS souvenirs (user_id INTEGER NOT NULL REFERENCES users(id), item TEXT NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY(user_id, item));
     CREATE TABLE IF NOT EXISTS user_park_area (user_id INTEGER PRIMARY KEY REFERENCES users(id), area TEXT NOT NULL);`);
   const q = sql => db.prepare(sql);
   const rates = new Map();
@@ -208,6 +210,9 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     q('INSERT INTO wallet_debit_details (debit_id,operation,subject) VALUES (?,?,?)')
       .run(result.lastInsertRowid, operation, subject);
   }
+  const souvenirsFor = userId => Object.fromEntries(
+    q('SELECT item, quantity FROM souvenirs WHERE user_id=?').all(userId).map(row => [row.item, row.quantity]));
+  const ownsSouvenir = (userId, item) => !!q('SELECT 1 FROM souvenirs WHERE user_id=? AND item=?').get(userId, item);
   const debitTickets = (userId, session, ride) => {
     if (!sessionIsValid(session, userId)) throw new Error('Valid account session required.');
     if (!Object.hasOwn(RIDES, ride)) throw new RangeError('Invalid ride.');
@@ -530,7 +535,31 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       if (route === '/api/me' && req.method === 'GET') {
         ensureStarterWallet(user.id);
         ensureStarterPasses(user.id);
-        reply(res, 200, { ...accountInfo(user), balance: balance(user.id), ticketBalance: ticketBalance(user.id), purchases: purchaseHistory(user.id), dailyRewards: dailyRewardSummary(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
+        reply(res, 200, { ...accountInfo(user), balance: balance(user.id), ticketBalance: ticketBalance(user.id), souvenirs: souvenirsFor(user.id), purchases: purchaseHistory(user.id), dailyRewards: dailyRewardSummary(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
+      }
+      if (route === '/api/shop/purchase' && req.method === 'POST') {
+        let body;
+        try { body = JSON.parse((await readBody(req)).toString()); } catch { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (auth(req)?.id !== user.id) { reply(res, 401, { error: 'Session expired. Sign in again.' }); return true; }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
+        if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
+        const item = shopItem(body.item);
+        if (!item) { reply(res, 400, { error: 'Choose an item sold by a park vendor.' }); return true; }
+        const cost = TRANSACTION_POLICY.shop[item.id];
+        ensureStarterWallet(user.id);
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const rejection = item.keep === 'once' && ownsSouvenir(user.id, item.id) ? 'You already own that shirt.'
+            : balance(user.id) < cost ? 'Not enough tokens.' : null;
+          if (rejection) {
+            db.exec('ROLLBACK');
+            reply(res, 400, { error: rejection }); return true;
+          }
+          recordDebit(user.id, 'tokens', cost, 'shop', item.id);
+          if (item.keep) q('INSERT INTO souvenirs (user_id,item,quantity) VALUES (?,?,1) ON CONFLICT(user_id,item) DO UPDATE SET quantity=quantity+1').run(user.id, item.id);
+          db.exec('COMMIT');
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
+        reply(res, 200, { balance: balance(user.id), ticketBalance: ticketBalance(user.id), souvenirs: souvenirsFor(user.id), purchases: purchaseHistory(user.id) }); return true;
       }
       if (route === '/api/account/delete' && req.method === 'POST') {
         let body;
@@ -545,7 +574,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
           if (auth(req)?.id !== user.id) { reply(res, 401, { error: 'Session expired. Sign in again.' }); return; }
           db.exec('BEGIN IMMEDIATE');
           try {
-            for (const table of ['sessions', 'oauth_identities', 'oauth_states', 'armband_states', 'wallet_credits', 'wallet_debits', 'daily_attraction_visits', 'pass_starter_grants', 'park_passes', 'user_park_area']) {
+            for (const table of ['sessions', 'oauth_identities', 'oauth_states', 'armband_states', 'wallet_credits', 'wallet_debits', 'daily_attraction_visits', 'pass_starter_grants', 'park_passes', 'user_park_area', 'souvenirs']) {
               q(`DELETE FROM ${table} WHERE user_id=?`).run(user.id);
             }
             if (q("SELECT 1 FROM sqlite_master WHERE type='table' AND name='moderation_actions'").get()) {
@@ -680,6 +709,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     recordDailyAttraction,
     recordDailyCreativeActivity,
     debitTickets,
+    ownsSouvenir,
     hasAreaAccess: canEnterArea,
     currentArea: userId => q('SELECT area FROM user_park_area WHERE user_id=?').get(userId)?.area || null,
     close: () => db.close()

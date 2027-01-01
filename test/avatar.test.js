@@ -17,6 +17,19 @@ test('eye colour is rendered on customizable avatars and animation still works',
   assert.doesNotThrow(() => animateAvatar(avatar, 1, { moving: true }));
 });
 
+test('shoulder joints overlap the torso at every shoulder width', () => {
+  for (const shoulders of [0.85, 1, 1.15]) {
+    const model = buildAvatar({ shoulders });
+    const torso = model.getObjectByName('torso'), { radius, height, length = height } = torso.geometry.parameters;
+    for (const name of ['armL', 'armR']) {
+      const arm = model.getObjectByName(name), joint = arm.getObjectByName('shoulderJoint');
+      const beyond = arm.position.y - torso.position.y - length / 2;
+      const torsoEdge = Math.sqrt(radius ** 2 - beyond ** 2) * shoulders;
+      assert.ok(Math.abs(arm.position.x) - joint.geometry.parameters.radius < torsoEdge - 0.01);
+    }
+  }
+});
+
 test('anatomy previews are separate schematic models scaled to the avatar', () => {
   for (const [view, part] of [['skeleton', 'skull'], ['muscles', 'chest muscle'], ['organs', 'heart']]) {
     const model = buildAnatomy(view, { height: 210, build: 1.3 });

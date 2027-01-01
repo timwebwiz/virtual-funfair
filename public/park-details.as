@@ -16,7 +16,127 @@ float rideSin(float angle) {
   return natureSin(angle);
 }
 
+float rideCos(float angle) {
+  return rideSin(angle + 1.570796327);
+}
+
+// Chasing-light bulbs. Group 0 is fixed and group 1 moves with the ride. Color indexes the
+// six-color light palette, sx..sz is the bulb radius and rotation is the chase position (0..1).
+void bulb(int group, int index, float x, float y, float z, float order) {
+  part(group, index % 6, x, y, z, 0.11, 0.11, 0.11, order);
+}
+
+void bulbLine(int group, int first, int count, float x0, float y0, float z0, float x1, float y1, float z1) {
+  for (int i = 0; i < count; i++) {
+    float t = float(i) / float(count);
+    bulb(group, first + i, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t, t);
+  }
+}
+
+// A horizontal ring; gap skips bulbs within that many radians of +Z (the boarding side).
+void bulbRing(int group, int count, float radius, float y, float gap) {
+  for (int i = 0; i < count; i++) {
+    float t = float(i) / float(count);
+    float angle = t * 6.283185307 - 3.141592654;
+    if (angle > -gap && angle < gap) continue;
+    bulb(group, i, rideSin(angle) * radius, y, rideCos(angle) * radius, t);
+  }
+}
+
+void buildLights(int kind) {
+  if (kind == 52) {
+    // The Megasaurus: rim rings and spokes in the turning wheel's local space.
+    for (int face = 0; face < 2; face++) {
+      for (int i = 0; i < 72; i++) {
+        float t = float(i) / 72.0;
+        float angle = t * 6.283185307;
+        bulb(1, i, rideCos(angle) * 9.72, rideSin(angle) * 9.72, face == 0 ? 0.36 : -0.36, t);
+      }
+    }
+    for (int spoke = 0; spoke < 12; spoke++) {
+      float angle = spoke * 0.523598776;
+      for (int i = 0; i < 7; i++) {
+        float r = 1.8 + i * 1.1;
+        bulb(1, i, rideCos(angle) * r, rideSin(angle) * r, 0.16, i / 7.0);
+      }
+    }
+  } else if (kind == 53) {
+    // The Prehistoric Parade: big-top eave ring and rib strings up to the finial.
+    bulbRing(1, 96, 10.62, 7.55, 0.0);
+    for (int rib = 0; rib < 12; rib++) {
+      float angle = rib * 0.523598776;
+      float x = rideSin(angle), z = rideCos(angle);
+      bulbLine(1, rib, 9, x * 10.25, 7.75, z * 10.25, x * 0.35, 13.75, z * 0.35);
+    }
+  } else if (kind == 54) {
+    // Raised platform rides (unit radius): handrail garland and moving deck-edge ring.
+    bulbRing(0, 96, 1.02, 1.95, 0.27);
+    bulbRing(1, 72, 0.985, 0.09, 0.0);
+  } else if (kind == 55) {
+    // Park entrance: sign border, pillar strings and gate arch.
+    bulbLine(0, 0, 40, -9.4, 9.95, 0.6, 9.4, 9.95, 0.6);
+    bulbLine(0, 4, 10, 9.4, 9.95, 0.6, 9.4, 5.3, 0.6);
+    bulbLine(0, 2, 40, 9.4, 5.3, 0.6, -9.4, 5.3, 0.6);
+    bulbLine(0, 0, 10, -9.4, 5.3, 0.6, -9.4, 9.95, 0.6);
+    for (int side = -1; side <= 1; side += 2)
+      bulbLine(0, side + 1, 14, side * 10.0, 0.5, 0.72, side * 10.0, 5.7, 0.72);
+    for (int i = 0; i <= 36; i++) {
+      float t = i / 36.0;
+      float angle = t * 3.141592654;
+      bulb(0, i, -rideCos(angle) * 5.15, 2.6 + rideSin(angle) * 2.45, 0.92, t);
+    }
+  } else if (kind == 56) {
+    // Midway game attractions: a lit arch around the booth.
+    bulbLine(0, 0, 11, -1.05, 0.2, 0, -1.05, 3.0, 0);
+    bulbLine(0, 2, 9, -1.05, 3.0, 0, 1.05, 3.0, 0);
+    bulbLine(0, 4, 11, 1.05, 3.0, 0, 1.05, 0.2, 0);
+  } else if (kind == 57) {
+    // Midway stage: proscenium and front apron.
+    bulbLine(0, 0, 18, -4.75, 0.8, 2.42, -4.75, 5.4, 2.42);
+    bulbLine(0, 2, 32, -4.75, 5.4, 2.42, 4.75, 5.4, 2.42);
+    bulbLine(0, 4, 18, 4.75, 5.4, 2.42, 4.75, 0.8, 2.42);
+    bulbLine(0, 1, 34, 4.9, 0.55, 2.36, -4.9, 0.55, 2.36);
+  } else if (kind == 58) {
+    // Food tents: scalloped octagon eave.
+    for (int side = 0; side < 8; side++) {
+      float a = side * 0.785398163, b = (side + 1) * 0.785398163;
+      for (int i = 0; i < 10; i++) {
+        float t = i / 10.0;
+        bulb(0, i, (rideSin(a) + (rideSin(b) - rideSin(a)) * t) * 5.12, 3.12 - 0.22 * rideSin(t * 3.141592654),
+             (rideCos(a) + (rideCos(b) - rideCos(a)) * t) * 5.12, (side + t) / 8.0);
+      }
+    }
+  } else if (kind == 59) {
+    // Default for any other ride (unit half-width): corner columns and swagged garlands.
+    for (int side = 0; side < 4; side++) {
+      float x0 = (side == 0 || side == 3) ? -1.0 : 1.0, z0 = side < 2 ? 1.0 : -1.0;
+      float x1 = side < 2 ? 1.0 : -1.0, z1 = (side == 1 || side == 2) ? -1.0 : 1.0;
+      bulbLine(0, side, 14, x0, 0.25, z0, x0, 3.6, z0);
+      for (int i = 0; i < 28; i++) {
+        float t = i / 28.0;
+        bulb(0, i, x0 + (x1 - x0) * t, 3.6 - 0.45 * rideSin(t * 3.141592654), z0 + (z1 - z0) * t, (side + t) / 4.0);
+      }
+    }
+  } else if (kind == 60) {
+    // Animation patterns sampled over one wave: x = phase, y = brightness, sx = waves per string,
+    // sy = strings travelled per second, sz = seconds shown. Colors: comet, marquee, rainbow wave.
+    for (int i = 0; i <= 32; i++) {
+      float u = i / 32.0;
+      float comet = (1.0 - u) * (1.0 - u) * (1.0 - u);
+      if (i == 32) comet = 1.0;
+      float pulse = 0.5 + 0.5 * rideCos(u * 6.283185307);
+      part(0, 0, u, 0.22 + 0.78 * comet, 0, 6.0, 0.14, 8.0, 0);
+      part(0, 1, u, 0.22 + 0.78 * pulse * pulse * pulse, 0, 10.0, 0.1, 8.0, 0);
+      part(0, 2, u, 0.45 + 0.55 * pulse, 0, 2.0, 0.3, 8.0, 0);
+    }
+  }
+}
+
 void build(int kind) {
+  if (kind >= 52 && kind <= 60) {
+    buildLights(kind);
+    return;
+  }
   if (kind == 0) {
     for (int layer = 0; layer < 2; layer++) {
       float ox = layer * 0.08, oz = layer * -0.06;

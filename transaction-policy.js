@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import createRuntime from './public/angelscript-runtime.mjs';
+import { SHOP_ITEMS } from './public/shop-catalog.js';
 import { RIDES } from './public/activities.js';
 import { PASS_PRICES } from './public/park-passes.js';
 
@@ -8,7 +9,9 @@ const [script, wasmBinary] = await Promise.all([
   readFile(new URL('./public/angelscript-runtime.wasm', import.meta.url))
 ]);
 const runtime = await createRuntime({ wasmBinary });
-const rules = Array.from({ length: 4 }, (_, kind) => {
+// Kinds 4-8 are vendor prices, in this order.
+const shopKinds = ['lemonade', 'snack', 'treat', 'poster', 'shirt'];
+const rules = Array.from({ length: 4 + shopKinds.length }, (_, kind) => {
   if (!runtime.ccall('build_model', 'number', ['string', 'number'], [script, kind])) {
     throw new Error(`Transaction policy: ${runtime.UTF8ToString(runtime._model_error())}`);
   }
@@ -28,9 +31,12 @@ export const TRANSACTION_POLICY = Object.freeze({
   rideTickets: rules[0][3],
   full: Object.freeze({ tokens: rules[1][3], tickets: rules[1][4] }),
   area: Object.freeze({ tokens: rules[2][3], tickets: rules[2][4] }),
-  tokensPerTicket: rules[3][3]
+  tokensPerTicket: rules[3][3],
+  shop: Object.freeze(Object.fromEntries(SHOP_ITEMS.map(item =>
+    [item.id, rules[4 + shopKinds.indexOf(item.design ? 'shirt' : item.id)][3]])))
 });
 if (Object.values(RIDES).some(ride => ride.ticketCost !== TRANSACTION_POLICY.rideTickets) ||
+    SHOP_ITEMS.some(item => item.price !== TRANSACTION_POLICY.shop[item.id]) ||
     ['full', 'area'].some(kind => ['tokens', 'tickets'].some(currency =>
       PASS_PRICES[kind][currency] !== TRANSACTION_POLICY[kind][currency]))) {
   throw new Error('Published prices do not match the AngelScript transaction policy');

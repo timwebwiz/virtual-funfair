@@ -9,6 +9,7 @@ import { PAD } from './stockroom.js';
 import { LANGS } from './culture.js';
 import { ACTIVITIES, RIDES, RIDE_CAPACITY, LADDER, nearLadder, nearbyFacility, inRidePerimeter, nearRideEntrance, paradeFenceBlocks, withinMegasaurusRide, withinPrehistoricParade, withinBumblebee, withinWebSlinger, withinTeaParty, rideNameInSentence } from './public/activities.js';
 import { createAccounts } from './accounts.js';
+import { SHIRT_DESIGNS } from './public/shop-catalog.js';
 import { PARK_AREAS } from './public/park-passes.js';
 import { createNewsletterHandler, notificationConfig, openNotificationStore, smtpTransport } from './newsletters.js';
 import { openModeration } from './moderation.js';
@@ -77,9 +78,11 @@ const OPT = { hairStyle: ['short', 'long', 'bun', 'mohawk', 'ponytail', 'curly',
 const DEVICES = ['keyboard', 'touch', 'gamepad'];
 const FOCUS = ['focused', 'distracted', 'chatting', 'overloaded'];
 const hex = v => (/^#[0-9a-f]{6}$/i.test(v) ? v : '#888888');
-function cleanAvatar(a) {
+// A souvenir shirt is only shown on signed-in players who bought it.
+function cleanAvatar(a, userId = null) {
   a = a && typeof a === 'object' ? a : {};
   const o = {};
+  o.souvenirShirt = userId && SHIRT_DESIGNS.includes(a.souvenirShirt) && accounts.ownsSouvenir(userId, `shirt-${a.souvenirShirt}`) ? a.souvenirShirt : '';
   for (const k of ['skin', 'hair', 'shirt', 'pants', 'shoes', 'accent']) o[k] = hex(a[k]);
   o.eyes = typeof a.eyes === 'string' && /^#[0-9a-f]{6}$/i.test(a.eyes) ? a.eyes : '#59402f';
   for (const k in OPT) o[k] = OPT[k].includes(a[k]) ? a[k] : OPT[k][0];
@@ -141,7 +144,7 @@ wss.on('connection', (ws, req) => {
       if (enforceRestriction(ws, userId)) return;
       const savedArea = userId && accounts.currentArea(userId);
       const area = PARK_AREAS.find(item => item.id === savedArea && accounts.hasAreaAccess(userId, item.id)) || ENTRANCE;
-      const p = { id, name: String(m.name || 'Guest').slice(0, 20), avatar: cleanAvatar(m.avatar), dev: DEVICES.includes(m.dev) ? m.dev : 'keyboard', x: area.x, z: area.z, ry: 0, area: area.id, userId, sessionKey: userId ? accounts.sessionFromRequest(req) : null, guestPasses: userId ? null : [{ kind: 'area', area: null }, { kind: 'full', area: null }], ws };
+      const p = { id, name: String(m.name || 'Guest').slice(0, 20), avatar: cleanAvatar(m.avatar, userId), dev: DEVICES.includes(m.dev) ? m.dev : 'keyboard', x: area.x, z: area.z, ry: 0, area: area.id, userId, sessionKey: userId ? accounts.sessionFromRequest(req) : null, guestPasses: userId ? null : [{ kind: 'area', area: null }, { kind: 'full', area: null }], ws };
       players.set(id, p);
       send(ws, { t: 'welcome', id, players: [...players.values()].map(publicPlayer), npcs: world.roster(), stations: world.stationList(), obstacles: OBSTACLES, crates: crates.snapshot(), pad: PAD });
       broadcast({ t: 'join', player: publicPlayer(p) }, ws);
@@ -160,6 +163,10 @@ wss.on('connection', (ws, req) => {
         send(ws, { t: 'note', text: 'Sign out of your account before switching to guest play.' }); return;
       }
       p.userId = null; p.sessionKey = null; p.warningId = null;
+      if (p.avatar.souvenirShirt) {
+        p.avatar.souvenirShirt = '';
+        broadcast({ t: 'avatar', id, name: p.name, avatar: p.avatar }, ws);
+      }
       p.guestPasses = [{ kind: 'area', area: null }, { kind: 'full', area: null }];
     } else if (m.t === 'report' && players.has(id)) {
       const p = players.get(id), now = Date.now();
@@ -308,7 +315,7 @@ wss.on('connection', (ws, req) => {
       if (DEVICES.includes(m.dev)) players.get(id).dev = m.dev;
     } else if (m.t === 'avatar' && players.has(id)) {
       const p = players.get(id);
-      p.avatar = cleanAvatar(m.avatar);
+      p.avatar = cleanAvatar(m.avatar, p.userId);
       broadcast({ t: 'avatar', id, name: p.name, avatar: p.avatar }, ws);
     } else if (m.t === 'emote' && players.has(id) && EMOTES.includes(m.e)) {
       const p = players.get(id);

@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import WebSocket from 'ws';
 import { LADDER, MEGASAURUS, PREHISTORIC_PARADE, RIDES } from '../public/activities.js';
 
 function nextMessage(socket, predicate, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { socket.off('message', onMessage); reject(new Error('Timed out waiting for server message')); }, timeoutMs);
+    const timer = setTimeout(() => { socket.off('message', onMessage); reject(new Error(`Timed out waiting for server message: ${predicate}`)); }, timeoutMs);
     const onMessage = data => {
       const message = JSON.parse(data);
       if (!predicate(message)) return;
@@ -24,23 +28,39 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   await once(listener, 'listening');
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
-  const server = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(() => server.kill());
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'funfair-rides-'));
+  const origin = 'http://localhost:3000', base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port), PUBLIC_ORIGIN: origin, DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(async () => { if (server.exitCode === null) { server.kill(); await once(server, 'exit'); } await rm(dir, { recursive: true, force: true }); });
   const [output] = await Promise.race([
     once(server.stdout, 'data'),
     once(server, 'exit').then(([code]) => { throw new Error(`Server exited before starting: ${code}`); }),
     new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Server did not start')), 5000); timer.unref(); })
   ]);
   assert.match(String(output), /Virtual Funfair/);
-  const a = new WebSocket(`ws://127.0.0.1:${port}`), b = new WebSocket(`ws://127.0.0.1:${port}`);
-  t.after(() => { a.terminate(); b.terminate(); });
-  await Promise.all([once(a, 'open'), once(b, 'open')]);
+  async function register(email) {
+    const response = await fetch(`${base}/api/register`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'long password' }) });
+    assert.equal(response.status, 200);
+    return response.headers.get('set-cookie').split(';')[0];
+  }
+  async function activate(cookie, email) {
+    const response = await fetch(`${base}/api/passes/travel`, { method: 'POST', headers: { origin, cookie, 'content-type': 'application/json' }, body: JSON.stringify({ email, area: 'midway' }) });
+    assert.equal(response.status, 200);
+  }
+  const alice = 'rider@example.com', bob = 'observer@example.com';
+  const [aliceCookie, bobCookie] = await Promise.all([register(alice), register(bob)]);
+  const a = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { origin, cookie: aliceCookie } });
+  const b = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { origin, cookie: bobCookie } });
+  const guest = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { origin } });
+  t.after(() => { a.terminate(); b.terminate(); guest.terminate(); });
+  await Promise.all([once(a, 'open'), once(b, 'open'), once(guest, 'open')]);
   const welcome = nextMessage(a, m => m.t === 'welcome');
   a.send(JSON.stringify({ t: 'join', name: 'Rider' }));
   const id = (await welcome).id;
   const blockedArea = nextMessage(a, m => m.t === 'area-block');
   a.send(JSON.stringify({ t: 'move', x: 0, z: 45, ry: 0 }));
   assert.match((await blockedArea).text, /day pass/i);
+  await activate(aliceCookie, alice);
   const riderArea = nextMessage(a, m => m.t === 'area' && m.area === 'midway');
   a.send(JSON.stringify({ t: 'area', area: 'midway' }));
   await riderArea;
@@ -51,9 +71,19 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   assert.ok(joined.players.every(p => !('ws' in p)));
   assert.ok(joined.players.every(p => !('userId' in p) && !('guestPasses' in p)));
   assert.ok(joined.players.every(p => !('guestTickets' in p)));
+  await activate(bobCookie, bob);
   const observerArea = nextMessage(b, m => m.t === 'area' && m.area === 'midway');
   b.send(JSON.stringify({ t: 'area', area: 'midway' }));
   await observerArea;
+  const guestWelcome = nextMessage(guest, m => m.t === 'welcome');
+  guest.send(JSON.stringify({ t: 'join', name: 'Guest' }));
+  await guestWelcome;
+  const guestArea = nextMessage(guest, m => m.t === 'area' && m.area === 'midway');
+  guest.send(JSON.stringify({ t: 'area', area: 'midway' })); await guestArea;
+  guest.send(JSON.stringify({ t: 'move', x: RIDES.wheel.x, z: RIDES.wheel.z }));
+  const guestDenied = nextMessage(guest, m => m.t === 'note');
+  guest.send(JSON.stringify({ t: 'ride', ride: 'wheel' }));
+  assert.match((await guestDenied).text, /sign in/i);
   const shake = nextMessage(b, m => m.t === 'emote' && m.id === id);
   a.send(JSON.stringify({ t: 'emote', e: 'shakeHead' }));
   assert.equal((await shake).e, 'shakeHead');
@@ -89,6 +119,8 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   assert.deepEqual([sanitized.skullShape, sanitized.chinShape, sanitized.nose, sanitized.chinSize, sanitized.eyeSize, sanitized.noseSize, sanitized.earShape, sanitized.earSize, sanitized.eyelidOpenness], ['round', 'round', 'none', 1.3, 0.7, 1, 'rounded', 1.3, 1]);
 
   const beachArea = nextMessage(a, m => m.t === 'area' && m.area === 'beachside');
+  const beachPass = await fetch(`${base}/api/passes/travel`, { method: 'POST', headers: { origin, cookie: aliceCookie, 'content-type': 'application/json' }, body: JSON.stringify({ email: alice, area: 'beachside' }) });
+  assert.equal(beachPass.status, 200);
   a.send(JSON.stringify({ t: 'area', area: 'beachside' }));
   await beachArea;
   const swim = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === 32 && m.z === 30);
@@ -190,21 +222,44 @@ test('rides require proximity, synchronize rider position, and eject on emergenc
   const carouselApproach = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === RIDES.carousel.x && m.z === RIDES.carousel.z);
   a.send(JSON.stringify({ t: 'move', x: RIDES.carousel.x, z: RIDES.carousel.z, ry: 0 }));
   await carouselApproach;
-  for (let ticketsRemaining = 90; ticketsRemaining >= 0; ticketsRemaining -= 5) {
-    const boarding = nextMessage(a, m => m.t === 'ride' && m.ride === 'carousel');
-    a.send(JSON.stringify({ t: 'ride', ride: 'carousel' }));
-    assert.equal((await boarding).ticketsRemaining, ticketsRemaining);
-    if (ticketsRemaining === 90) {
-      const seatX = PREHISTORIC_PARADE.x + PREHISTORIC_PARADE.seatRadius;
-      const moved = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === seatX && m.z === PREHISTORIC_PARADE.z);
-      a.send(JSON.stringify({ t: 'move', x: seatX, y: 2, z: PREHISTORIC_PARADE.z, ry: 0, s: { activity: 'ride' } }));
-      await moved;
-    }
-    const leftRide = nextMessage(a, m => m.t === 'ride' && m.ride === null);
-    a.send(JSON.stringify({ t: 'ride', ride: null }));
-    await leftRide;
-  }
+  const db = new DatabaseSync(path.join(dir, 'funfair.sqlite'));
+  db.prepare("UPDATE wallet_credits SET amount=10 WHERE user_id=(SELECT id FROM users WHERE email=?) AND grant_key='starter:tickets'").run(alice);
+  db.close();
+  const boarding = nextMessage(a, m => m.t === 'ride' && m.ride === 'carousel');
+  a.send(JSON.stringify({ t: 'ride', ride: 'carousel' }));
+  assert.equal((await boarding).ticketsRemaining, 0);
+  const carouselSeatX = PREHISTORIC_PARADE.x + PREHISTORIC_PARADE.seatRadius;
+  const carouselMoved = nextMessage(b, m => m.t === 'move' && m.id === id && m.x === carouselSeatX && m.z === PREHISTORIC_PARADE.z);
+  a.send(JSON.stringify({ t: 'move', x: carouselSeatX, y: 2, z: PREHISTORIC_PARADE.z, ry: 0, s: { activity: 'ride' } }));
+  await carouselMoved;
+  const leftRide = nextMessage(a, m => m.t === 'ride' && m.ride === null);
+  a.send(JSON.stringify({ t: 'ride', ride: null }));
+  await leftRide;
   const insufficientTickets = nextMessage(a, m => m.t === 'note');
   a.send(JSON.stringify({ t: 'ride', ride: 'carousel' }));
   assert.match((await insufficientTickets).text, /not enough virtual tickets/i);
+
+  const riders = await Promise.all(Array.from({ length: 17 }, async (_, i) => {
+    const email = `carousel-${i}@example.com`;
+    const cookie = await register(email);
+    await activate(cookie, email);
+    const socket = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { origin, cookie } });
+    t.after(() => socket.terminate());
+    await once(socket, 'open');
+    const joined = nextMessage(socket, m => m.t === 'welcome');
+    socket.send(JSON.stringify({ t: 'join', name: `Carousel rider ${i}` }));
+    await joined;
+    const entered = nextMessage(socket, m => m.t === 'area' && m.area === 'midway');
+    socket.send(JSON.stringify({ t: 'area', area: 'midway' }));
+    await entered;
+    socket.send(JSON.stringify({ t: 'move', x: RIDES.carousel.x, z: RIDES.carousel.z }));
+    return socket;
+  }));
+  for (let i = 0; i < riders.length; i++) {
+    const response = nextMessage(riders[i], m => m.t === 'ride' || m.t === 'note');
+    riders[i].send(JSON.stringify({ t: 'ride', ride: 'carousel' }));
+    const message = await response;
+    if (i < 16) assert.equal(message.seat, i);
+    else assert.match(message.text, /all seats.*occupied/i);
+  }
 });

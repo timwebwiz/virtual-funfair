@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Stripe from 'stripe';
 import { ArmbandState } from './public/armband.js';
-import { PARK_AREAS, PASS_DURATION_MS, PASS_PRICES } from './public/park-passes.js';
+import { PARK_AREAS, PASS_DURATION_MS } from './public/park-passes.js';
+import { RIDES } from './public/activities.js';
+import { TRANSACTION_POLICY } from './transaction-policy.js';
 
 const scrypt = promisify(scryptCallback);
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -108,11 +110,13 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
     CREATE TABLE IF NOT EXISTS armband_states (user_id INTEGER PRIMARY KEY REFERENCES users(id), state TEXT NOT NULL, revision INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS checkout_sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id));
     CREATE TABLE IF NOT EXISTS checkout_products (session_id TEXT PRIMARY KEY REFERENCES checkout_sessions(id), sku TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS checkout_receipts (session_id TEXT PRIMARY KEY REFERENCES checkout_sessions(id), paid_cents INTEGER NOT NULL, currency TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS payment_events (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS token_ledger (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), session_id TEXT NOT NULL UNIQUE, tokens INTEGER NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS ticket_ledger (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), session_id TEXT NOT NULL UNIQUE, tickets INTEGER NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS wallet_credits (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), currency TEXT NOT NULL CHECK(currency IN ('tokens','tickets')), amount INTEGER NOT NULL, grant_key TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE(user_id, grant_key));
     CREATE TABLE IF NOT EXISTS wallet_debits (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), currency TEXT NOT NULL CHECK(currency IN ('tokens','tickets')), amount INTEGER NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS wallet_debit_details (debit_id INTEGER PRIMARY KEY REFERENCES wallet_debits(id) ON DELETE CASCADE, operation TEXT NOT NULL, subject TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS daily_attraction_visits (user_id INTEGER NOT NULL REFERENCES users(id), day TEXT NOT NULL, attraction TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(user_id, day, attraction));
     CREATE TABLE IF NOT EXISTS pass_starter_grants (user_id INTEGER PRIMARY KEY REFERENCES users(id));
     CREATE TABLE IF NOT EXISTS park_passes (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL CHECK(kind IN ('full','area')), area TEXT, activated_at INTEGER, expires_at INTEGER, created INTEGER NOT NULL);
@@ -198,16 +202,37 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
   const ticketBalance = id => q(`SELECT COALESCE((SELECT SUM(tickets) FROM ticket_ledger WHERE user_id=?),0)
     + COALESCE((SELECT SUM(amount) FROM wallet_credits WHERE user_id=? AND currency='tickets'),0)
     - COALESCE((SELECT SUM(amount) FROM wallet_debits WHERE user_id=? AND currency='tickets'),0) AS total`).get(id, id, id).total;
-  const debitTickets = (userId, amount) => {
-    if (!Number.isSafeInteger(amount) || amount < 1) throw new RangeError('Ticket debit must be a positive whole number.');
+  function recordDebit(userId, currency, amount, operation, subject) {
+    const result = q('INSERT INTO wallet_debits (user_id,currency,amount,created) VALUES (?,?,?,?)')
+      .run(userId, currency, amount, Date.now());
+    q('INSERT INTO wallet_debit_details (debit_id,operation,subject) VALUES (?,?,?)')
+      .run(result.lastInsertRowid, operation, subject);
+  }
+  const debitTickets = (userId, session, ride) => {
+    if (!sessionIsValid(session, userId)) throw new Error('Valid account session required.');
+    if (!Object.hasOwn(RIDES, ride)) throw new RangeError('Invalid ride.');
+    const amount = TRANSACTION_POLICY.rideTickets;
     db.exec('BEGIN IMMEDIATE');
     try {
       if (ticketBalance(userId) < amount) { db.exec('ROLLBACK'); return null; }
-      q("INSERT INTO wallet_debits (user_id,currency,amount,created) VALUES (?,'tickets',?,?)").run(userId, amount, Date.now());
+      recordDebit(userId, 'tickets', amount, 'ride', ride);
       db.exec('COMMIT');
       return ticketBalance(userId);
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   };
+  function sessionIsValid(session, userId) {
+    return !!session && !!q('SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires>?').get(session, userId, Date.now());
+  }
+  function purchaseHistory(userId) {
+    return q(`SELECT operation, subject, currency, amount, created, paidCents, paidCurrency FROM (
+      SELECT COALESCE(d.operation, 'previous debit') AS operation, COALESCE(d.subject, '') AS subject, w.currency, w.amount, w.created, NULL AS paidCents, NULL AS paidCurrency
+      FROM wallet_debits w LEFT JOIN wallet_debit_details d ON d.debit_id=w.id WHERE w.user_id=?
+      UNION ALL SELECT 'checkout', COALESCE(p.sku, 'tokens_200_usd_500'), 'tokens', t.tokens, t.created, r.paid_cents, r.currency
+      FROM token_ledger t LEFT JOIN checkout_products p ON p.session_id=t.session_id LEFT JOIN checkout_receipts r ON r.session_id=t.session_id WHERE t.user_id=?
+      UNION ALL SELECT 'checkout', p.sku, 'tickets', t.tickets, t.created, r.paid_cents, r.currency
+      FROM ticket_ledger t JOIN checkout_products p ON p.session_id=t.session_id LEFT JOIN checkout_receipts r ON r.session_id=t.session_id WHERE t.user_id=?
+    ) ORDER BY created DESC LIMIT 50`).all(userId, userId, userId);
+  }
   const currentDay = () => new Date().toISOString().slice(0, 10);
   const attractionIds = new Set(['wheel', 'carousel', 'bumblebee', 'webSlinger', 'teaParty', 'game', 'sport', 'climb']);
   function awardDailyTokens(userId, day, category) {
@@ -460,6 +485,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
                 if (product.kind === 'tokens') q('INSERT OR IGNORE INTO token_ledger (user_id, session_id, tokens, created) VALUES (?, ?, ?, ?)').run(order.user_id, s.id, product.quantity, Date.now());
                 else q('INSERT OR IGNORE INTO ticket_ledger (user_id, session_id, tickets, created) VALUES (?, ?, ?, ?)').run(order.user_id, s.id, product.quantity, Date.now());
               }
+              q('INSERT OR IGNORE INTO checkout_receipts (session_id,paid_cents,currency) VALUES (?,?,?)').run(s.id, s.amount_total, s.currency);
               db.exec('COMMIT');
             } catch (e) { db.exec('ROLLBACK'); throw e; }
           } else q('INSERT OR IGNORE INTO payment_events VALUES (?)').run(event.id);
@@ -504,7 +530,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       if (route === '/api/me' && req.method === 'GET') {
         ensureStarterWallet(user.id);
         ensureStarterPasses(user.id);
-        reply(res, 200, { ...accountInfo(user), balance: balance(user.id), ticketBalance: ticketBalance(user.id), dailyRewards: dailyRewardSummary(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
+        reply(res, 200, { ...accountInfo(user), balance: balance(user.id), ticketBalance: ticketBalance(user.id), purchases: purchaseHistory(user.id), dailyRewards: dailyRewardSummary(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
       }
       if (route === '/api/account/delete' && req.method === 'POST') {
         let body;
@@ -540,10 +566,10 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
         if (auth(req)?.id !== user.id) { reply(res, 401, { error: 'Session expired. Sign in again.' }); return true; }
         if (!body || typeof body !== 'object' || Array.isArray(body)) { reply(res, 400, { error: 'Invalid request' }); return true; }
         if (body.email !== oauthAccountKey(user)) { reply(res, 409, { error: 'Account changed in another tab', accountChanged: true }); return true; }
-        if (!Number.isSafeInteger(body.tickets) || body.tickets < 1 || !Number.isSafeInteger(body.tickets * 20)) {
+        if (!Number.isSafeInteger(body.tickets) || body.tickets < 1 || !Number.isSafeInteger(body.tickets * TRANSACTION_POLICY.tokensPerTicket)) {
           reply(res, 400, { error: 'Choose a whole number of tickets to exchange.' }); return true;
         }
-        const cost = body.tickets * 20;
+        const cost = body.tickets * TRANSACTION_POLICY.tokensPerTicket;
         db.exec('BEGIN IMMEDIATE');
         try {
           if (balance(user.id) < cost) {
@@ -551,12 +577,12 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
             reply(res, 400, { error: 'Not enough tokens.' }); return true;
           }
           const now = Date.now();
-          q("INSERT INTO wallet_debits (user_id,currency,amount,created) VALUES (?,'tokens',?,?)").run(user.id, cost, now);
+          recordDebit(user.id, 'tokens', cost, 'exchange', `${body.tickets} tickets`);
           q("INSERT INTO wallet_credits (user_id,currency,amount,grant_key,created) VALUES (?,'tickets',?,?,?)")
             .run(user.id, body.tickets, `exchange:${randomBytes(16).toString('hex')}`, now);
           db.exec('COMMIT');
         } catch (error) { db.exec('ROLLBACK'); throw error; }
-        reply(res, 200, { balance: balance(user.id), ticketBalance: ticketBalance(user.id), dailyRewards: dailyRewardSummary(user.id) }); return true;
+        reply(res, 200, { balance: balance(user.id), ticketBalance: ticketBalance(user.id), purchases: purchaseHistory(user.id), dailyRewards: dailyRewardSummary(user.id) }); return true;
       }
       if (route === '/api/passes/purchase' && req.method === 'POST') {
         let body;
@@ -570,7 +596,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
         if (!['full', 'area'].includes(kind) || !['tickets', 'tokens'].includes(currency) || (kind === 'area' && !validArea(area))) {
           reply(res, 400, { error: 'Choose a valid pass, park area, and payment currency.' }); return true;
         }
-        const cost = PASS_PRICES[kind][currency];
+        const cost = TRANSACTION_POLICY[kind][currency];
         db.exec('BEGIN IMMEDIATE');
         try {
           const currentBalance = currency === 'tickets' ? ticketBalance(user.id) : balance(user.id);
@@ -578,11 +604,11 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
             db.exec('ROLLBACK');
             reply(res, 400, { error: `Not enough ${currency}.` }); return true;
           }
-          q('INSERT INTO wallet_debits (user_id,currency,amount,created) VALUES (?,?,?,?)').run(user.id, currency, cost, Date.now());
+          recordDebit(user.id, currency, cost, 'pass', kind === 'area' ? `${kind}:${area}` : kind);
           q('INSERT INTO park_passes (user_id,kind,area,created) VALUES (?,?,?,?)').run(user.id, kind, kind === 'area' ? area : null, Date.now());
           db.exec('COMMIT');
         } catch (error) { db.exec('ROLLBACK'); throw error; }
-        reply(res, 200, { balance: balance(user.id), ticketBalance: ticketBalance(user.id), ...passSummary(user.id) }); return true;
+        reply(res, 200, { balance: balance(user.id), ticketBalance: ticketBalance(user.id), purchases: purchaseHistory(user.id), ...passSummary(user.id) }); return true;
       }
       if (route === '/api/passes/travel' && req.method === 'POST') {
         let body;
@@ -642,9 +668,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       const match = /(?:^|;\s*)vf_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '');
       return match ? hash(match[1]) : null;
     },
-    sessionIsValid(session, userId) {
-      return !!session && !!q('SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires>?').get(session, userId, Date.now());
-    },
+    sessionIsValid,
     consumeParkTicket(token) {
       if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return null;
       const key = hash(token), ticket = parkTickets.get(key);

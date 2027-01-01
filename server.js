@@ -141,7 +141,7 @@ wss.on('connection', (ws, req) => {
       if (enforceRestriction(ws, userId)) return;
       const savedArea = userId && accounts.currentArea(userId);
       const area = PARK_AREAS.find(item => item.id === savedArea && accounts.hasAreaAccess(userId, item.id)) || ENTRANCE;
-      const p = { id, name: String(m.name || 'Guest').slice(0, 20), avatar: cleanAvatar(m.avatar), dev: DEVICES.includes(m.dev) ? m.dev : 'keyboard', x: area.x, z: area.z, ry: 0, area: area.id, userId, sessionKey: userId ? accounts.sessionFromRequest(req) : null, guestPasses: userId ? null : [{ kind: 'area', area: null }, { kind: 'full', area: null }], guestTickets: userId ? null : 100, ws };
+      const p = { id, name: String(m.name || 'Guest').slice(0, 20), avatar: cleanAvatar(m.avatar), dev: DEVICES.includes(m.dev) ? m.dev : 'keyboard', x: area.x, z: area.z, ry: 0, area: area.id, userId, sessionKey: userId ? accounts.sessionFromRequest(req) : null, guestPasses: userId ? null : [{ kind: 'area', area: null }, { kind: 'full', area: null }], ws };
       players.set(id, p);
       send(ws, { t: 'welcome', id, players: [...players.values()].map(publicPlayer), npcs: world.roster(), stations: world.stationList(), obstacles: OBSTACLES, crates: crates.snapshot(), pad: PAD });
       broadcast({ t: 'join', player: publicPlayer(p) }, ws);
@@ -151,7 +151,7 @@ wss.on('connection', (ws, req) => {
       if (!session) { send(ws, { t: 'note', text: 'Account verification failed; reconnect to play signed in.' }); return; }
       if (enforceRestriction(ws, session.userId)) return;
       const p = players.get(id);
-      p.userId = session.userId; p.sessionKey = session.session; p.guestPasses = null; p.guestTickets = null; p.warningId = null;
+      p.userId = session.userId; p.sessionKey = session.session; p.guestPasses = null; p.warningId = null;
       notifyWarning(p);
     } else if (m.t === 'account-logout' && players.has(id)) {
       const p = players.get(id);
@@ -159,7 +159,7 @@ wss.on('connection', (ws, req) => {
       if (accounts.sessionIsValid(p.sessionKey, p.userId)) {
         send(ws, { t: 'note', text: 'Sign out of your account before switching to guest play.' }); return;
       }
-      p.userId = null; p.sessionKey = null; p.guestTickets = 100; p.warningId = null;
+      p.userId = null; p.sessionKey = null; p.warningId = null;
       p.guestPasses = [{ kind: 'area', area: null }, { kind: 'full', area: null }];
     } else if (m.t === 'report' && players.has(id)) {
       const p = players.get(id), now = Date.now();
@@ -286,11 +286,10 @@ wss.on('connection', (ws, req) => {
         const used = new Set([...players.values()].filter(other => other.ride === m.ride).map(other => other.rideSeat));
         const seat = Array.from({ length: capacity }, (_, i) => i).find(i => !used.has(i));
         if (seat === undefined) send(ws, { t: 'note', text: 'All seats on this ride are occupied.' });
-        else if (p.userId && !accounts.sessionIsValid(p.sessionKey, p.userId)) send(ws, { t: 'note', text: 'Your account session has expired. Reconnect before using account tickets.' });
+        else if (!p.userId) send(ws, { t: 'note', text: 'Sign in through your armband to use virtual tickets and board rides.' });
+        else if (!accounts.sessionIsValid(p.sessionKey, p.userId)) send(ws, { t: 'note', text: 'Your account session has expired. Reconnect before using account tickets.' });
         else {
-          const ticketsRemaining = p.userId
-            ? accounts.debitTickets(p.userId, ride.ticketCost)
-            : p.guestTickets >= ride.ticketCost ? (p.guestTickets -= ride.ticketCost) : null;
+          const ticketsRemaining = accounts.debitTickets(p.userId, p.sessionKey, m.ride);
           if (ticketsRemaining === null) send(ws, { t: 'note', text: `Not enough virtual tickets to board ${rideNameInSentence(ride)}. It costs ${ride.ticketCost} tickets per ride.` });
           else {
             const rideState = world.rides[m.ride];

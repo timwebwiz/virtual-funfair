@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import createRuntime from '../public/angelscript-runtime.mjs';
 import { buildWildlifeModels, buildParkDetails } from '../public/wildlife-models.js';
 import { MEGASAURUS, RIDE_PERIMETERS } from '../public/activities.js';
-import { advanceMegasaurus, cabinCounterRotation, createMegasaurusCabin, createMegasaurusTheme } from '../public/megasaurus.js';
+import { advanceMegasaurus, cabinCounterRotation, createMegasaurusCabin, createMegasaurusSupports, createMegasaurusTheme } from '../public/megasaurus.js';
 import { addModelParts } from '../public/model-parts.js';
 import { buildAvatar, animateAvatar } from '../public/avatar.js';
 
@@ -299,6 +299,76 @@ test('AngelScript details attach to nature, avatar rigs and rotating rides', asy
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;
+  }
+});
+
+test('Megasaurus outriggers and stays are grounded, connected and stationary', async () => {
+  const [wasm, script] = await Promise.all([
+    readFile(new URL('../public/angelscript-runtime.wasm', import.meta.url)),
+    readFile(new URL('../public/park-details.as', import.meta.url), 'utf8')
+  ]);
+  const runtime = await createRuntime({ wasmBinary: wasm });
+  const details = buildParkDetails(runtime, script);
+  const perimeter = RIDE_PERIMETERS.find(p => p.ride === 'wheel');
+
+  for (const parts of [details.wheelSupports, undefined]) {
+    const mount = new THREE.Group(), wheel = new THREE.Group();
+    mount.position.set(MEGASAURUS.x, MEGASAURUS.height, MEGASAURUS.z);
+    mount.rotation.y = MEGASAURUS.yaw;
+    mount.add(wheel);
+    const supports = createMegasaurusSupports(mount, parts);
+    const beams = supports.getObjectsByProperty('name', 'megasaurusOutrigger');
+    const stays = supports.getObjectsByProperty('name', 'megasaurusStay');
+    const pads = supports.getObjectsByProperty('name', 'megasaurusAnchor');
+    assert.equal(beams.length, 4);
+    assert.equal(stays.length, 2);
+    assert.equal(pads.length, 6);
+    assert.equal(new Set(beams.map(mesh => `${Math.sign(mesh.userData.start[0])},${Math.sign(mesh.userData.start[2])}`)).size, 4);
+    assert.deepEqual(new Set(stays.map(mesh => Math.sign(mesh.userData.start[2]))), new Set([-1, 1]));
+
+    for (const mesh of [...beams, ...stays]) {
+      const start = new THREE.Vector3().fromArray(mesh.userData.start);
+      const end = new THREE.Vector3().fromArray(mesh.userData.end);
+      const halfAxis = new THREE.Vector3(0, mesh.geometry.parameters.height / 2, 0).applyQuaternion(mesh.quaternion);
+      assert.ok(mesh.position.clone().sub(halfAxis).distanceTo(start) < 0.00001);
+      assert.ok(mesh.position.clone().add(halfAxis).distanceTo(end) < 0.00001);
+      assert.ok(Math.abs(end.x) < 0.001);
+      const legZ = Math.sign(end.z) * (2 + (end.y - MEGASAURUS.height) * Math.tan(0.15));
+      assert.ok(Math.abs(end.z - legZ) < 0.01);
+      assert.ok(pads.some(pad => Math.hypot(pad.position.x - start.x, pad.position.z - start.z) < 0.001 &&
+        Math.abs(pad.position.y + pad.geometry.parameters.height / 2 - start.y) < 0.00001));
+      const radius = mesh.geometry.parameters.radiusTop;
+      for (let step = 0; step <= 100; step++) {
+        const point = start.clone().lerp(end, step / 100);
+        for (let sample = 0; sample < 360; sample++) {
+          const angle = sample * Math.PI / 180;
+          const cabinBox = new THREE.Box3(
+            new THREE.Vector3(10 * Math.cos(angle) - 1.9, MEGASAURUS.height + 10 * Math.sin(angle) - 1.35, MEGASAURUS.cabinOffset - 1.15),
+            new THREE.Vector3(10 * Math.cos(angle) + 1.9, MEGASAURUS.height + 10 * Math.sin(angle) + 1.35, MEGASAURUS.cabinOffset + 1.15)
+          );
+          assert.ok(cabinBox.distanceToPoint(point) > radius, 'support intersects a cabin envelope');
+        }
+      }
+    }
+
+    mount.updateMatrixWorld(true);
+    const scenery = new THREE.Scene();
+    createMegasaurusTheme(scenery, details);
+    scenery.updateMatrixWorld(true);
+    const sceneryBounds = [];
+    scenery.traverse(object => { if (object.isMesh) sceneryBounds.push(new THREE.Box3().setFromObject(object)); });
+    for (const pad of pads) {
+      const bounds = new THREE.Box3().setFromObject(pad);
+      assert.ok(Math.abs(bounds.min.y) < 0.00001);
+      assert.ok(bounds.min.x > perimeter.x - perimeter.halfWidth && bounds.max.x < perimeter.x + perimeter.halfWidth);
+      assert.ok(bounds.min.z > perimeter.z - perimeter.halfDepth && bounds.max.z < perimeter.z + perimeter.halfDepth);
+      assert.ok(sceneryBounds.every(box => !box.intersectsBox(bounds)), 'anchor overlaps dinosaur scenery');
+    }
+    const before = supports.matrixWorld.clone();
+    wheel.rotation.z = Math.PI / 3;
+    mount.updateMatrixWorld(true);
+    assert.ok(supports.matrixWorld.equals(before));
+    assert.equal(supports.parent, mount);
   }
 });
 

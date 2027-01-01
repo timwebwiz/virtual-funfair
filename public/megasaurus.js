@@ -14,6 +14,50 @@ const materials = [
   new THREE.MeshStandardMaterial({ color: PARK_GLOW_BLUE, emissive: PARK_GLOW_BLUE, emissiveIntensity: 1.1 })
 ];
 
+const supportMaterials = [
+  new THREE.MeshStandardMaterial({ color: '#555b60', metalness: 0.6, roughness: 0.45 }),
+  new THREE.MeshStandardMaterial({ color: '#84796c', roughness: 1 }),
+  new THREE.MeshStandardMaterial({ color: '#c4cbd0', metalness: 0.7, roughness: 0.35 })
+];
+const fallbackSupports = [-1, 1].flatMap(side => [
+  ...[-1, 1].flatMap(depth => [
+    [0, 0, side * 1.5, 0.2, depth * 5.2, 1.5, 8, 3.774, 0],
+    [2, 1, side * 1.5, 0.1, depth * 5.2, 0.85, 0.2, 0.85, 0]
+  ]),
+  [1, 2, 0, 0.2, side * 6.4, 0.01, 6.8, 5.156, 0],
+  [2, 1, 0, 0.1, side * 6.4, 0.85, 0.2, 0.85, 0]
+]);
+
+export function createMegasaurusSupports(mount, parts = fallbackSupports) {
+  const root = new THREE.Group();
+  root.name = 'megasaurusSupports';
+  root.position.y = -MEGASAURUS.height;
+  for (const [kind, color, x, y, z, sx, sy, sz] of parts) {
+    let mesh;
+    if (kind === 2) {
+      mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), supportMaterials[color]);
+      mesh.position.set(x, y, z);
+      mesh.name = 'megasaurusAnchor';
+      mesh.receiveShadow = true;
+    } else {
+      const start = new THREE.Vector3(x, y, z);
+      const end = new THREE.Vector3(x - Math.sign(x) * sx, y + sy, z - Math.sign(z) * sz);
+      const direction = end.clone().sub(start);
+      const radius = kind === 0 ? 0.22 : 0.055;
+      mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, direction.length(), 8), supportMaterials[color]);
+      mesh.position.copy(start).add(end).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+      mesh.name = kind === 0 ? 'megasaurusOutrigger' : 'megasaurusStay';
+      mesh.userData.start = start.toArray();
+      mesh.userData.end = end.toArray();
+    }
+    mesh.castShadow = true;
+    root.add(mesh);
+  }
+  mount.add(root);
+  return root;
+}
+
 const fallback = [
   [1, 0, 0, 0, 0, 0.95, 1.35, 1.15, 0],
   [0, 1, 0, -0.56, 0, 1.30, 0.10, 0.62, 0],

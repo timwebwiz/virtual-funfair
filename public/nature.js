@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { heightAt } from './terrain.js';
 import { POND, TREES, HABITATS, FLOWER_OFFSETS, BURROW_OFFSET, GRASS_PATCHES, isGrassy } from './nature-layout.js';
 import { addInstancedModelParts, addModelParts, animateWaterParts } from './model-parts.js';
+import { seasonalGrowth } from './nature-seasons.js';
+import { MIDWAY_FOOD_TENTS } from './midway-layout.js';
 
 const material = (color, options = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...options });
 const green = material('#3e793d'), leaves = material('#5b9947'), bark = material('#715039');
@@ -13,6 +15,20 @@ function part(parent, geometry, mat, x, y, z, sx = 1, sy = 1, sz = 1) {
   mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz);
   parent.add(mesh);
   return mesh;
+}
+
+function shuffleLeaves(mesh, seed) {
+  const array = mesh.instanceMatrix.array;
+  for (let i = mesh.count - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    for (let k = 0; k < 16; k++) {
+      const index = i * 16 + k, other = j * 16 + k, value = array[index];
+      array[index] = array[other]; array[other] = value;
+    }
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
 }
 
 function animal(kind, model) {
@@ -61,26 +77,38 @@ function animal(kind, model) {
 
 export function createNature(scene, models = null, details = null) {
   const group = new THREE.Group(); scene.add(group);
-  const treePalette = [bark, green, leaves, material('#6ca55c')];
+  const seasonalLeaves = [material('#3e793d'), material('#5b9947'), material('#6ca55c')];
+  const treePalette = [bark, ...seasonalLeaves];
+  const pinePalette = [bark, material('#315c37'), material('#40754b'), material('#568450')];
+  const deciduousMeshes = [], fallbackCrowns = [], flowerGroups = [], grassMeshes = [];
   for (const [index, tree] of TREES.entries()) {
     const g = new THREE.Group(); g.position.set(tree.x, heightAt(tree.x, tree.z), tree.z); group.add(g);
     part(g, new THREE.CylinderGeometry(0.28, 0.48, 4, 10), bark, 0, 2, 0);
     const pine = index % 3 === 0;
     if (details) {
-      const canopy = addInstancedModelParts(g, pine ? details.pine : details.tree, treePalette, 'scriptedTree');
+      const canopy = addInstancedModelParts(g, pine ? details.pine : details.tree, pine ? pinePalette : treePalette, 'scriptedTree');
       canopy.userData.species = pine ? 'pine' : 'broadleaf';
+      if (!pine) {
+        const foliage = canopy.children.filter(mesh => seasonalLeaves.includes(mesh.material));
+        foliage.forEach((mesh, i) => shuffleLeaves(mesh, index * 31 + i));
+        deciduousMeshes.push(...foliage);
+      }
       canopy.rotation.y = index * 2.399963;
       canopy.scale.set(0.9 + (index % 4) * 0.06, 0.96 + (index % 3) * 0.04, 0.94 + (index % 5) * 0.035);
     }
     else for (const [x, y, z, r] of [[0, 4.7, 0, 1.8], [-1, 4.3, 0.4, 1.25], [1, 4.5, -0.3, 1.35], [0, 5.7, 0, 1.3]]) {
-      part(g, new THREE.IcosahedronGeometry(r, 1), y > 5 ? leaves : green, x, y, z);
+      const crown = part(g, new THREE.IcosahedronGeometry(r, 1), pine ? pinePalette[y > 5 ? 2 : 1] : seasonalLeaves[y > 5 ? 1 : 0], x, y, z);
+      if (!pine) fallbackCrowns.push(crown);
     }
     const bx = tree.x + (index % 2 ? 2.2 : -2.2), bz = tree.z + 1.6;
     if (details && isGrassy(bx, bz)) {
       const bush = new THREE.Group(); bush.position.set(bx, heightAt(bx, bz), bz); group.add(bush);
       bush.rotation.y = index * 1.7;
       bush.scale.set(0.85 + (index % 4) * 0.1, 0.85 + (index % 3) * 0.12, 0.9 + (index % 5) * 0.06);
-      addInstancedModelParts(bush, details.shrub, treePalette, 'scriptedShrub');
+      const shrub = addInstancedModelParts(bush, details.shrub, treePalette, 'scriptedShrub');
+      const foliage = shrub.children.filter(mesh => seasonalLeaves.includes(mesh.material));
+      foliage.forEach((mesh, i) => shuffleLeaves(mesh, index * 53 + i));
+      deciduousMeshes.push(...foliage);
     }
   }
   const pond = new THREE.Group(); pond.position.set(POND.x, heightAt(POND.x, POND.z), POND.z); group.add(pond);
@@ -91,6 +119,14 @@ export function createNature(scene, models = null, details = null) {
   ], 'scriptedWater') : null;
   const geometry = details ? new THREE.ConeGeometry(1, 2, 4, 1, true) : new THREE.ConeGeometry(0.23, 0.65, 5, 1, true), transform = new THREE.Object3D();
   const palette = [material('#578a37'), material('#76a748'), material('#96b65d')];
+  const grassGrowth = { value: 1 };
+  for (const mat of palette) {
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.seasonalGrassGrowth = grassGrowth;
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float seasonalGrassGrowth;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed.y = (transformed.y + ${details ? '1.0' : '0.325'}) * seasonalGrassGrowth - ${details ? '1.0' : '0.325'};`);
+    };
+  }
   const blades = details ? details.grass : [[0, 0, 0, 0.32, 0, 1, 1, 1, 0]];
   const chunks = new Map();
   GRASS_PATCHES.forEach((patch, i) => {
@@ -121,12 +157,14 @@ export function createNature(scene, models = null, details = null) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
       group.add(mesh);
+      grassMeshes.push(mesh);
     });
   }
 
   const flowerColors = [material('#e9b63b'), material('#c77fbb'), material('#f4e3a8')];
   const makeFlower = (x, z, parent = group) => {
     const g = new THREE.Group(); g.position.set(x, heightAt(x, z), z); parent.add(g);
+    flowerGroups.push(g);
     if (details) {
       addInstancedModelParts(g, details.flower, [green, flowerColors[1], flowerColors[0]], 'scriptedFlower');
       return g;
@@ -174,8 +212,85 @@ export function createNature(scene, models = null, details = null) {
     return { flowers, bees: habitatBees, burrow: { x: bx, z: bz }, beetles: habitatBeetles };
   });
 
+  const broadleafTrees = TREES.filter((_, i) => i % 3 !== 0);
+  const fallenGeometry = new THREE.CircleGeometry(0.13, 5);
+  const fallenLeaves = new THREE.InstancedMesh(fallenGeometry, material('#c77a27', { side: THREE.DoubleSide }), broadleafTrees.length * 24);
+  fallenLeaves.name = 'fallenLeaves';
+  const leafTransform = new THREE.Object3D();
+  broadleafTrees.forEach((tree, i) => {
+    for (let j = 0; j < 24; j++) {
+      const angle = j * 2.399963 + i, radius = 0.5 + (j % 7) * 0.37;
+      const x = tree.x + Math.cos(angle) * radius, z = tree.z + Math.sin(angle) * radius;
+      leafTransform.position.set(x, heightAt(x, z) + 0.035, z);
+      leafTransform.rotation.set(-Math.PI / 2, 0, angle);
+      leafTransform.scale.set(0.7 + (j % 3) * 0.2, 1, 1);
+      leafTransform.updateMatrix();
+      const instance = j * broadleafTrees.length + i;
+      fallenLeaves.setMatrixAt(instance, leafTransform.matrix);
+      fallenLeaves.setColorAt(instance, new THREE.Color(['#b94526', '#e19c31', '#d2bd50'][j % 3]));
+    }
+  });
+  fallenLeaves.instanceMatrix.needsUpdate = true;
+  fallenLeaves.computeBoundingSphere();
+  fallenLeaves.count = 0;
+  group.add(fallenLeaves);
+
+  const fallingGeometry = new THREE.BufferGeometry();
+  const fallingPositions = new Float32Array(broadleafTrees.length * 9);
+  fallingGeometry.setAttribute('position', new THREE.BufferAttribute(fallingPositions, 3));
+  const fallingLeaves = new THREE.Points(fallingGeometry, new THREE.PointsMaterial({ color: '#e69539', size: 0.24, sizeAttenuation: true }));
+  fallingLeaves.name = 'fallingLeaves';
+  group.add(fallingLeaves);
+
+  const steamMaterial = new THREE.MeshBasicMaterial({ color: '#f4f6f7', transparent: true, opacity: 0.32, depthWrite: false });
+  const steam = [];
+  for (const tent of MIDWAY_FOOD_TENTS) {
+    for (let i = 0; i < 4; i++) {
+      const puff = part(group, sphere, steamMaterial, tent.x, 3.2, tent.z, 0.2, 0.2, 0.2);
+      puff.name = 'winterSteam';
+      steam.push({ puff, tent, phase: i / 4 });
+    }
+  }
+  let season = seasonalGrowth(new Date(), details?.seasons);
+  function setSeason(date) {
+    season = seasonalGrowth(date, details?.seasons);
+    const springColors = ['#3e793d', '#72a84c', '#9cbd68'];
+    const autumnColors = ['#a83922', '#d76c25', '#e5b830'];
+    seasonalLeaves.forEach((mat, i) => mat.color.set(springColors[i]).lerp(new THREE.Color(autumnColors[i]), season.autumn));
+    for (const mesh of deciduousMeshes) mesh.count = Math.round(mesh.instanceMatrix.count * season.leaves);
+    for (const crown of fallbackCrowns) crown.scale.setScalar(Math.max(0.08, season.leaves));
+    for (const flower of flowerGroups) flower.scale.setScalar(Math.max(0.05, season.bloom));
+    for (const mesh of grassMeshes) mesh.visible = season.snow < 0.55;
+    grassGrowth.value = season.grass;
+    palette.forEach((mat, i) => mat.color.set(['#578a37', '#76a748', '#96b65d'][i]).lerp(new THREE.Color('#a9a16d'), 1 - season.grass));
+    fallenLeaves.count = Math.round(fallenLeaves.instanceMatrix.count * season.fallen * (1 - season.snow));
+    fallingLeaves.visible = season.autumn > 0.25 && season.leaves > 0.12 && season.snow < 0.5;
+    steamMaterial.opacity = 0.32 * season.snow;
+    return season;
+  }
+  setSeason(new Date());
+
   function update(t, player, reduceMotion = false) {
     animateWaterParts(ripples, details?.water, t, reduceMotion);
+    if (fallingLeaves.visible) {
+      broadleafTrees.forEach((tree, i) => {
+        for (let j = 0; j < 3; j++) {
+          const phase = ((reduceMotion ? j / 3 : t * 0.13 + i * 0.17 + j / 3) % 1);
+          const offset = (i * 3 + j) * 3;
+          fallingPositions[offset] = tree.x + Math.sin(i + j * 2 + phase * 4) * 1.4;
+          fallingPositions[offset + 1] = heightAt(tree.x, tree.z) + 0.2 + (1 - phase) * 4.7;
+          fallingPositions[offset + 2] = tree.z + Math.cos(i * 2 + j + phase * 3) * 1.4;
+        }
+      });
+      fallingGeometry.attributes.position.needsUpdate = true;
+      fallingGeometry.computeBoundingSphere();
+    }
+    for (const { puff, tent, phase } of steam) {
+      const rise = reduceMotion ? phase : (t * 0.16 + phase) % 1;
+      puff.visible = season.snow > 0.1;
+      puff.position.set(tent.x + Math.sin(phase * 9 + (reduceMotion ? 0 : t * 0.5)) * 0.25, 3.25 + rise * 2, tent.z);
+      puff.scale.setScalar(0.18 + rise * 0.35);
+    }
     animals.forEach(a => {
       const h = HABITATS[a.habitat], i = a.slot;
       const phase = t * (i === 2 ? 0.45 : 0.18) + i * 2.4 + a.habitat * 1.7 + a.phaseOffset;
@@ -230,5 +345,5 @@ export function createNature(scene, models = null, details = null) {
     plantedFlowers.visible = true;
   }
   update(0, { x: 0, z: 0 });
-  return { update, observe, observeInsects, plantDemo, animals, bees, beetles, plantedFlowers };
+  return { update, setSeason, observe, observeInsects, plantDemo, animals, bees, beetles, plantedFlowers };
 }

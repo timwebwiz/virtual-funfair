@@ -178,6 +178,7 @@ function start(name, models) {
 
   const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 64), new THREE.MeshStandardMaterial({ color: '#5aa95a' }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const seasonalGround = [{ material: ground.material, color: ground.material.color.clone() }];
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(22, 64), new THREE.MeshStandardMaterial({ color: '#d9c9a3' }));
   plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.01; plaza.receiveShadow = true; scene.add(plaza);
   const midwayAvenue = createMidwayAvenue(scene, undefined, parkDetails?.foodTent, parkDetails?.walkwayCurve);
@@ -194,12 +195,23 @@ function start(name, models) {
     geometry.computeVertexNormals();
     const hill = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#4f9a4f' }));
     hill.position.set(o.x, 0, o.z); hill.receiveShadow = true; hill.castShadow = true; scene.add(hill);
+    seasonalGround.push({ material: hill.material, color: hill.material.color.clone() });
   }
   for (const o of MUD) {
     const mud = new THREE.Mesh(new THREE.CircleGeometry(o.r, 32), new THREE.MeshStandardMaterial({ color: '#6b4a2b', roughness: 1 }));
     mud.rotation.x = -Math.PI / 2; mud.position.set(o.x, 0.02 + heightAt(o.x, o.z), o.z); mud.receiveShadow = true; scene.add(mud);
+    seasonalGround.push({ material: mud.material, color: mud.material.color.clone() });
   }
   const nature = createNature(scene, models, parkDetails);
+  let natureDay = '';
+  const updateNatureSeason = date => {
+    const day = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+    if (day === natureDay) return;
+    natureDay = day;
+    const { snow } = nature.setSeason(date);
+    for (const { material, color } of seasonalGround) material.color.copy(color).lerp(new THREE.Color('#edf4f6'), snow);
+  };
+  updateNatureSeason(new Date());
   const natureEducation = createNatureEducation();
   const buildPad = p => {
     const pad = new THREE.Mesh(new THREE.BoxGeometry(p.r * 2, 0.06, p.r * 2), new THREE.MeshStandardMaterial({ color: '#ffd400', emissive: '#7a6500' }));
@@ -1052,6 +1064,7 @@ function start(name, models) {
       if (pad.jump) jump(); if (pad.grab) toggleCarry(); if (pad.wave) doEmote('wave'); if (pad.emotes) doEmote('cheer');
     }
     const date = new Date(), clockMin = localClockMinutes(date);
+    updateNatureSeason(date);
     const breeze = (weather === 'rain' ? 2.8 : 1.2) * (0.8 + 0.2 * Math.sin(t * 0.7));
     const hair = { dt, rain: weather === 'rain', windX: breeze, windZ: breeze * 0.35, obstacles, groundHeight: heightAt };
     let dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x + (padEnabled ? pad.x : 0);

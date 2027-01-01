@@ -133,6 +133,23 @@ void buildLights(int kind) {
 }
 
 void build(int kind) {
+  if (kind == 61) {
+    // Monthly samples: month, leaf retention, autumn colour, bloom, grass growth,
+    // snow cover and fallen leaves. JavaScript interpolates between these samples.
+    part(0, 0, 0, 0.08, 0.0, 0.02, 0.22, 1.0, 0.05);
+    part(0, 0, 1, 0.08, 0.0, 0.03, 0.25, 1.0, 0.02);
+    part(0, 0, 2, 0.18, 0.0, 0.18, 0.48, 0.65, 0.01);
+    part(0, 0, 3, 0.55, 0.0, 0.72, 0.75, 0.08, 0.0);
+    part(0, 0, 4, 0.88, 0.0, 1.0, 0.95, 0.001, 0.0);
+    part(0, 0, 5, 1.0, 0.0, 0.95, 1.0, 0.001, 0.0);
+    part(0, 0, 6, 1.0, 0.0, 0.90, 1.0, 0.001, 0.0);
+    part(0, 0, 7, 1.0, 0.0, 0.78, 0.95, 0.001, 0.0);
+    part(0, 0, 8, 0.95, 0.30, 0.52, 0.85, 0.001, 0.08);
+    part(0, 0, 9, 0.72, 1.0, 0.20, 0.65, 0.001, 0.65);
+    part(0, 0, 10, 0.27, 0.85, 0.05, 0.38, 0.15, 1.0);
+    part(0, 0, 11, 0.08, 0.10, 0.02, 0.23, 0.85, 0.35);
+    return;
+  }
   if (kind >= 52 && kind <= 60) {
     buildLights(kind);
     return;

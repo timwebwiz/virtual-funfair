@@ -8,8 +8,8 @@ export const PARK_AREAS = [
 ];
 
 export const PASS_PRICES = {
-  full: { tickets: 20, tokens: 400 },
-  area: { tickets: 10, tokens: 200 }
+  full: { tickets: 20, tokens: 160 },
+  area: { tickets: 10, tokens: 80 }
 };
 
 export const PASS_DURATION_MS = 24 * 60 * 60 * 1000;

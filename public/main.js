@@ -752,7 +752,6 @@ function start(name, models) {
       riding = m.ride;
       if (riding) {
         rideSeat = m.seat; rideHudStage = ''; activity = 'ride'; meEmote = null; armband.record(`Boarded ${RIDES[riding].label}`);
-        if (m.accountTickets && Number.isSafeInteger(m.ticketsRemaining)) $('ticketBalance').textContent = `${m.ticketsRemaining} virtual tickets`;
         $('hud').textContent = `Boarding is open for ${rideNameInSentence(RIDES[riding])}. ${m.ticketCost} tickets spent; ${m.ticketsRemaining} remain. Two different operators will check restraints before dispatch.`;
       }
       else { rideHudStage = ''; activity = ''; $('teaSteer').value = '0'; me.position.set(m.x, footingAt(m.x, m.z), m.z); vy = 0; $('hud').textContent = 'You left the ride.'; }
@@ -764,6 +763,7 @@ function start(name, models) {
     else if (m.t === 'crate') { const c = crates.get(m.id); if (c && c.userData.by == null) { c.userData.x = m.x; c.userData.z = m.z; c.position.set(m.x, c.userData.sz / 2, m.z); } }
     else if (m.t === 'carry') { const c = crates.get(m.id); if (c) { if (m.by == null) putCrate(c, m.x, m.z); else { c.userData.by = m.by; attach(c); if (m.by === myId) $('hud').textContent = `You lifted a ${m.w} kg crate. Press G to put it down.`; } } }
     else if (m.t === 'note') $('hud').textContent = m.text;
+    else if (m.t === 'wallet') armband?.refreshWallet(m.alert);
     else if (m.t === 'moderation') { moderationMessage = m.text; $('hud').textContent = m.text; }
     else if (m.t === 'report-result') $('parkReportStatus').textContent = m.text;
     else if (m.t === 'bonus') { xp += m.xp; try { localStorage.setItem('vf-xp', String(Math.floor(xp))); } catch {} $('hud').textContent = m.text; }
@@ -931,6 +931,7 @@ function start(name, models) {
       wear: design => { avatar = { ...avatar, souvenirShirt: design }; saveAvatar(); onAvatarChange(); }
     }),
     onAccountChange: signedIn => syncParkAccount(signedIn, signedIn),
+    onWallet: data => parkEntry.showWallet(data),
     getState: () => ({ position: me.position, name, avatar, activity, needs, interest: avatar.interest, mood: avatar.mood, faults: rideFault.map((fault, i) => fault || (rideOperations[Object.keys(RIDES)[i]]?.staffed === false ? 1 : 0)), weather, xp, connected: ws.readyState === 1 && parkSnapshot, players: [...others.values()].map(g => g.userData.name) }),
     support: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; callMaint(); return 'In-game maintenance requested; this is only a simulation.'; },
     emergency: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; if (meDown) return 'Your avatar is already down.'; critical(); return 'Simulated emergency triggered for your avatar; no real responders are contacted.'; },

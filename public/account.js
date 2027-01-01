@@ -1,8 +1,10 @@
 import { PARK_AREAS } from './park-passes.js';
+import { initWallet } from './wallet.js';
 
-export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave, enterArea, onAccountChange = () => {}, onSouvenirs = () => {} }) {
+export function initAccount({ snapshot, replace, anonymousSave, enterArea, onAccountChange = () => {}, onSouvenirs = () => {}, onWallet }) {
   const $ = id => document.getElementById(id);
   let email = null, accountLabel = null, revision = 0, pending = null, busy = false, syncing = false, generation = 0;
+  const wallet = initWallet({ onChange: onWallet, send: (url, method, body) => request(url, { method, body: JSON.stringify({ ...body, email }) }) });
   const authResult = new URL(location.href).searchParams.get('auth');
   const authNotices = {
     linked: 'Sign-in provider linked to this account.',
@@ -45,14 +47,10 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
       $('tokenBalance').textContent = 'Sign in to see your token balance.';
       $('ticketBalance').textContent = 'Sign in to see your ticket balance.';
       $('dailyRewardStatus').textContent = 'Sign in to track daily rewards.';
-      $('purchaseHistory').textContent = 'Sign in to view account transactions.';
+      wallet.signedOut();
       $('passInventory').textContent = 'Guest inventory: 1 full-day pass and 1 area-day pass.';
       $('passCurrentArea').textContent = 'Guest destinations are available for this visit; sign in to save purchased passes.';
     }
-  };
-  const showBalances = data => {
-    $('tokenBalance').textContent = `${data.balance} virtual tokens`;
-    $('ticketBalance').textContent = `${data.ticketBalance} virtual tickets`;
   };
   const showDailyRewards = data => {
     if (!data.dailyRewards) return;
@@ -66,12 +64,6 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
     $('dailyRewardStatus').textContent = `${explore}. ${creative}.`;
   };
   const showSouvenirs = data => { if (data.souvenirs) onSouvenirs(data.souvenirs); };
-  const showPurchases = data => {
-    if (!data.purchases) return;
-    $('purchaseHistory').textContent = data.purchases.length
-      ? data.purchases.map(p => `${new Date(p.created).toLocaleString()}: ${p.operation} ${p.subject} (${p.amount} ${p.currency}${Number.isSafeInteger(p.paidCents) ? `; USD ${(p.paidCents / 100).toFixed(2)} paid` : ''})`).join(' · ')
-      : 'No account transactions yet.';
-  };
   const showPasses = data => {
     if (!data.passes) return;
     const active = data.passes.active.map(pass => {
@@ -90,20 +82,19 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
   function useServer(data) {
     revision = data.revision;
     if (data.state) replace(data.state);
-    showBalances(data);
+    wallet.show(data);
     showSouvenirs(data);
-    showPurchases(data);
     showDailyRewards(data);
     showPasses(data);
   }
   async function adopt(data) {
-    if (email && email !== data.email) replace(null);
+    if (email && email !== data.email) { replace(null); wallet.signedOut(); }
     generation++; pending = null; email = data.email; accountLabel = data.accountLabel; accountUI();
     $('deleteAccountStatus').textContent = '';
     onAccountChange(true);
     if (data.state) useServer(data);
     else {
-      revision = 0; showBalances(data); showSouvenirs(data); showPurchases(data); showDailyRewards(data); showPasses(data);
+      revision = 0; wallet.show(data); showSouvenirs(data); showDailyRewards(data); showPasses(data);
       pending = snapshot(); await flush();
     }
     status(`Signed in as ${accountLabel || email}. Armband sync enabled.`);
@@ -142,7 +133,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
       if (version !== generation || busy || syncing || pending) return;
       if (email !== data.email) await adopt(data);
       else if (data.revision !== revision) { useServer(data); status('Armband refreshed from your account.'); }
-      else { accountLabel = data.accountLabel; showBalances(data); showSouvenirs(data); showPurchases(data); showDailyRewards(data); showPasses(data); }
+      else { accountLabel = data.accountLabel; wallet.show(data); showSouvenirs(data); showDailyRewards(data); showPasses(data); }
     } catch (error) {
       if (version !== generation) return;
       if (!email) onSouvenirs(null);
@@ -206,7 +197,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
     button.onclick = async () => {
       document.querySelectorAll('[data-checkout]').forEach(item => { item.disabled = true; });
       try { const data = await request('/api/checkout', { method: 'POST', body: JSON.stringify({ email, sku: button.dataset.checkout }) }); location.assign(data.url); }
-      catch (error) { status(error.message); accountUI(); }
+      catch (error) { status(error.message); wallet.notify(error.message, false); accountUI(); }
     };
   });
   document.querySelectorAll('[data-pass-buy]').forEach(button => {
@@ -220,9 +211,10 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
           body: JSON.stringify({ email, kind, currency, area: $('passArea').value })
         });
         if (version !== generation) return;
-        showBalances(data); showPurchases(data); showPasses(data);
+        wallet.show(data); showPasses(data);
         $('passStatus').textContent = 'Pass purchased and added to your inventory.';
-      } catch (error) { if (version === generation) $('passStatus').textContent = error.message; }
+        wallet.notify('Pass purchased with your armband.');
+      } catch (error) { if (version === generation) { $('passStatus').textContent = error.message; wallet.notify(error.message, false); } }
       finally { accountUI(); }
     };
   });
@@ -235,9 +227,10 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
         body: JSON.stringify({ email, tickets: Number($('exchangeTicketAmount').value) })
       });
       if (version !== generation) return;
-      showBalances(data); showPurchases(data); showDailyRewards(data);
+      wallet.show(data); showDailyRewards(data);
       $('exchangeStatus').textContent = 'Tokens exchanged for tickets.';
-    } catch (error) { if (version === generation) $('exchangeStatus').textContent = error.message; }
+      wallet.notify('Armband tokens exchanged for tickets.');
+    } catch (error) { if (version === generation) { $('exchangeStatus').textContent = error.message; wallet.notify(error.message, false); } }
     finally { accountUI(); }
   };
   $('travelParkArea').onclick = async () => {
@@ -264,11 +257,19 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
   // Resolves false if the account changed while the purchase was in flight.
   async function buy(item) {
     const version = generation;
-    const data = await request('/api/shop/purchase', { method: 'POST', body: JSON.stringify({ email, item }) });
+    let data;
+    try { data = await request('/api/shop/purchase', { method: 'POST', body: JSON.stringify({ email, item }) }); }
+    catch (error) { if (version === generation) wallet.notify(`Purchase failed: ${error.message}`, false); throw error; }
     if (version !== generation) return false;
-    showBalances(data); showPurchases(data); showSouvenirs(data);
+    wallet.show(data); showSouvenirs(data);
+    wallet.notify(`Purchase complete. Receipt ${data.purchases[0].receipt} is in your armband.`);
     return true;
   }
   loadOAuthProviders(); refresh(); setInterval(refresh, 10000);
-  return { buy, save() { if (email) { demoBalanceSave(); pending = snapshot(); flush(); } else anonymousSave(); } };
+  return {
+    buy,
+    // Called when the server reports a wallet change, optionally with a problem to announce.
+    refreshWallet(alert) { if (alert) wallet.notify(alert, false); refresh(); },
+    save() { if (email) { pending = snapshot(); flush(); } else anonymousSave(); }
+  };
 }

@@ -128,7 +128,7 @@ export function initShop({ getAvatar, wear, consume, buy, modelDetails }) {
       return row;
     }));
     if (!signedIn) $('shopSignIn').textContent = 'Sign in to buy. You can view items and try on shirts as a guest.';
-    else $('shopSignIn').textContent = 'Purchases use your account’s virtual tokens.';
+    else $('shopSignIn').textContent = 'Purchases use the virtual tokens on your armband.';
   }
 
   render();

@@ -42,7 +42,7 @@ test('deletion expires open checkouts, revokes sessions and de-identifies retain
   const secondSession = await api('/api/login', { email, password });
   const userId = accounts.userIdFromRequest({ headers: { cookie } });
   const session = accounts.sessionFromRequest({ headers: { cookie } });
-  assert.equal(accounts.debitTickets(userId, session, 'wheel'), 95);
+  assert.equal(accounts.debitTickets(userId, session, 'wheel'), 245);
   moderation.action(userId, 'warning', 'A private warning');
   moderation.report(userId, { userId, name: 'Player name' }, 'A private report');
   assert.equal((await api('/api/checkout', { email }, cookie)).status, 200);

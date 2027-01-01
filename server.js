@@ -18,7 +18,12 @@ import { FACIAL_HAIR_OPTIONS } from './public/facial-hair-options.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.as': 'text/plain', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.css': 'text/css', '.svg': 'image/svg+xml' };
 
-const accounts = createAccounts();
+// Pushes wallet changes so armbands and park displays update immediately.
+const accounts = createAccounts({
+  onWalletChange: userId => {
+    for (const p of players.values()) if (p.userId === userId) send(p.ws, { t: 'wallet' });
+  }
+});
 const moderation = openModeration();
 const mailConfig = process.env.SMTP_HOST ? notificationConfig() : null;
 const notificationDb = mailConfig ? openNotificationStore() : null;
@@ -298,7 +303,11 @@ wss.on('connection', (ws, req) => {
         else if (!accounts.sessionIsValid(p.sessionKey, p.userId)) send(ws, { t: 'note', text: 'Your account session has expired. Reconnect before using account tickets.' });
         else {
           const ticketsRemaining = accounts.debitTickets(p.userId, p.sessionKey, m.ride);
-          if (ticketsRemaining === null) send(ws, { t: 'note', text: `Not enough virtual tickets to board ${rideNameInSentence(ride)}. It costs ${ride.ticketCost} tickets per ride.` });
+          if (ticketsRemaining === null) {
+            const text = `Not enough virtual tickets on your armband to board ${rideNameInSentence(ride)}. It costs ${ride.ticketCost} tickets per ride. Transfer or buy tickets in your armband.`;
+            send(ws, { t: 'note', text });
+            send(ws, { t: 'wallet', alert: text });
+          }
           else {
             const rideState = world.rides[m.ride];
             if (![...players.values()].some(other => other.ride === m.ride)) rideState.timer = 8;

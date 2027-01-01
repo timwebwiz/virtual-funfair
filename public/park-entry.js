@@ -111,6 +111,7 @@ function buildArmbandBooth(scene, feature, signTexture) {
     screen.position.set(0, 0.99, 0.78);
     station.add(screen);
     const display = new THREE.Mesh(new THREE.PlaneGeometry(0.39, 0.26), new THREE.MeshBasicMaterial({ color: PARK_BRAND.gold }));
+    display.name = 'armbandTerminalDisplay';
     display.position.set(0, 0.99, 0.825);
     station.add(display);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.35),
@@ -236,6 +237,41 @@ function buildSeasonalGarden(scene, side, colors) {
   return group;
 }
 
+// Booth screens are drawn per browser, so each visitor only ever sees their own balance.
+function walletScreens(scene) {
+  const displays = [];
+  scene.traverse?.(object => { if (object.name === 'armbandTerminalDisplay') displays.push(object); });
+  let texture = null;
+  return data => {
+    if (typeof document === 'undefined') return;
+    const canvas = texture?.image || Object.assign(document.createElement('canvas'), { width: 384, height: 256 });
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    const warn = data && data.alerts.method !== 'auditory' && data.alerts.low.length > 0;
+    context.fillStyle = warn ? '#7a1020' : PARK_BRAND.black;
+    context.fillRect(0, 0, 384, 256);
+    context.fillStyle = '#ffffff';
+    context.textAlign = 'center';
+    context.font = 'bold 38px sans-serif';
+    context.fillText('YOUR ARMBAND', 192, 52);
+    if (data) {
+      context.fillText(`${data.wallets.armband.tokens} tokens`, 192, 116);
+      context.fillText(`${data.wallets.armband.tickets} tickets`, 192, 166);
+      context.fillText(warn ? 'LOW — TOP UP' : 'Ready to ride', 192, 226);
+    } else context.fillText('Sign in to view', 192, 150);
+    if (!texture) {
+      texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      for (const display of displays) {
+        display.material.map = texture;
+        display.material.color.set('#ffffff');
+        display.material.needsUpdate = true;
+      }
+    }
+    texture.needsUpdate = true;
+  };
+}
+
 export function createParkEntryArea(scene, date = new Date()) {
   const season = midwaySeason(date);
   const [accent, alternate] = season.colors;
@@ -312,8 +348,11 @@ export function createParkEntryArea(scene, date = new Date()) {
 
   let firstVisitIssued = false;
   try { firstVisitIssued = localStorage.getItem('vf-first-visit-armband') === 'true'; } catch {}
+  const showWallet = walletScreens(scene);
+  showWallet(null);
   return {
     season: season.name,
+    showWallet,
     interact(action, position) {
       const feature = action === 'armbandKiosk'
         ? ARMBAND_BOOTHS.find(booth => Math.hypot(position.x - booth.x, position.z - booth.z) <= booth.range)

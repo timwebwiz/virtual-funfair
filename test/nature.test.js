@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createNature } from '../public/nature.js';
+import { seasonalGrowth } from '../public/nature-seasons.js';
 import { POND, TREES, HABITATS, FLOWER_OFFSETS, GRASS_PATCHES, isGrassy } from '../public/nature-layout.js';
 import { createNatureEducation } from '../public/nature-education.js';
 import { heightAt } from '../public/terrain.js';
@@ -13,6 +14,21 @@ import { MEGASAURUS, RIDE_PERIMETERS } from '../public/activities.js';
 import { advanceMegasaurus, cabinCounterRotation, createMegasaurusCabin, createMegasaurusSupports, createMegasaurusTheme } from '../public/megasaurus.js';
 import { addModelParts } from '../public/model-parts.js';
 import { buildAvatar, animateAvatar } from '../public/avatar.js';
+
+test('seasonal growth interpolates across months and the year boundary', () => {
+  const january = seasonalGrowth(new Date(2028, 0, 1));
+  const winterEnd = seasonalGrowth(new Date(2028, 1, 29));
+  const spring = seasonalGrowth(new Date(2028, 4, 1));
+  const summer = seasonalGrowth(new Date(2028, 6, 1));
+  const autumn = seasonalGrowth(new Date(2028, 9, 1));
+  const decemberEnd = seasonalGrowth(new Date(2028, 11, 31));
+  assert.ok(winterEnd.snow < january.snow);
+  assert.ok(spring.bloom > winterEnd.bloom);
+  assert.ok(summer.leaves > spring.leaves);
+  assert.ok(autumn.autumn > summer.autumn);
+  assert.ok(Math.abs(decemberEnd.leaves - january.leaves) < 0.01);
+  assert.ok(Math.abs(decemberEnd.snow - january.snow) < 0.01);
+});
 
 test('nature obstacles are shared by player collision and NPC navigation', () => {
   for (const point of [POND, ...TREES]) {
@@ -248,6 +264,7 @@ test('AngelScript details attach to nature, avatar rigs and rotating rides', asy
   globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, fillText() {} }) }) };
   try {
     const scene = new THREE.Scene(), nature = createNature(scene, null, details);
+    nature.setSeason(new Date(2027, 6, 1));
     const grass = scene.getObjectsByProperty('name', 'scriptedGrass');
     assert.ok(grass.length > 3);
     assert.ok(grass.every(mesh => mesh.isInstancedMesh && mesh.count > 0));
@@ -271,6 +288,33 @@ test('AngelScript details attach to nature, avatar rigs and rotating rides', asy
       assert.ok(tree.children.every(mesh => mesh.isInstancedMesh));
       assert.equal(tree.children.reduce((sum, mesh) => sum + mesh.count, 0), model.length);
     }
+    const broadleaf = trees.find(tree => tree.userData.species === 'broadleaf');
+    const pine = trees.find(tree => tree.userData.species === 'pine');
+    const counts = tree => tree.children.map(mesh => mesh.count);
+    const broadSummer = counts(broadleaf), pineSummer = counts(pine);
+    const flower = scene.getObjectByName('scriptedFlower').parent;
+    const summerBloom = flower.scale.x;
+    nature.setSeason(new Date(2027, 9, 15));
+    assert.ok(counts(broadleaf).reduce((a, b) => a + b) < broadSummer.reduce((a, b) => a + b));
+    assert.deepEqual(counts(pine), pineSummer);
+    assert.ok(scene.getObjectByName('fallenLeaves').count > 0);
+    assert.equal(scene.getObjectByName('fallingLeaves').visible, true);
+    nature.update(2, { x: 0, z: 0 });
+    const falling = scene.getObjectByName('fallingLeaves').geometry.attributes.position;
+    assert.ok(falling.array.some(value => value !== 0));
+    const autumnLeaf = broadleaf.children.find(mesh => mesh.material.color.r > mesh.material.color.g);
+    assert.ok(autumnLeaf, 'autumn foliage includes red and orange leaves');
+    const winter = nature.setSeason(new Date(2027, 0, 1));
+    nature.update(3, { x: 0, z: 0 });
+    assert.equal(winter.snow, 1);
+    assert.ok(grass.every(mesh => !mesh.visible));
+    assert.ok(scene.getObjectsByProperty('name', 'winterSteam').every(puff => puff.visible));
+    assert.ok(flower.scale.x < summerBloom);
+    assert.deepEqual(counts(pine), pineSummer);
+    nature.setSeason(new Date(2027, 4, 1));
+    assert.ok(flower.scale.x > 0.9);
+    assert.ok(grass.every(mesh => mesh.visible));
+    nature.setSeason(new Date(2027, 6, 1));
     assert.ok(scene.getObjectsByProperty('name', 'scriptedShrub').length > 10);
     assert.equal(scene.getObjectsByProperty('name', 'scriptedFlower').length, HABITATS.length * FLOWER_OFFSETS.length + 2);
     const ripples = scene.getObjectByName('scriptedWater');

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createHair, updateHair } from './hair.js';
 import { addModelParts } from './model-parts.js';
 import { FACIAL_HAIR_OPTIONS } from './facial-hair-options.js';
+import { addFittedShirt } from './shop-models.js';
 
 export const OPTIONS = {
   hairStyle: ['short', 'long', 'bun', 'mohawk', 'ponytail', 'curly', 'bald'],
@@ -267,14 +268,18 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
     const metal = base.clone().lerp(new THREE.Color('#ffffff'), 0.7);
     const detail = addModelParts(upper, modelDetails, [mat(light), mat(metal, 0.3)], 'scriptedAvatarDetail');
     detail.scale.x = shoulders;
+    detail.visible = !a.souvenirShirt; // Shirt details would poke through a souvenir shirt.
   }
   if (a.vest) add(upper, new THREE.CylinderGeometry(0.235, 0.235, 0.3, 20, 1, true), new THREE.MeshStandardMaterial({ color: a.vest, side: THREE.DoubleSide, emissive: a.vest, emissiveIntensity: 0.25 }), 0, 1.15, 0);
-  if (a.shirtStyle === 'hoodie') add(upper, new THREE.SphereGeometry(0.17, 16, 12), shirt, 0, 1.52, -0.13);
+  // A worn souvenir shirt replaces the top, so its hood must not poke through.
+  if (a.shirtStyle === 'hoodie' && !a.souvenirShirt) add(upper, new THREE.SphereGeometry(0.17, 16, 12), shirt, 0, 1.52, -0.13);
   if (a.backpack) { add(upper, new THREE.BoxGeometry(0.34, 0.45, 0.16), acc, 0, 1.2, -0.28); }
 
   // arms (pivot at the shoulder so they swing naturally)
   for (const s of [-1, 1]) {
-    const arm = new THREE.Group(); arm.name = s < 0 ? 'armL' : 'armR'; arm.position.set(s * 0.34 * shoulders, 1.42, 0); upper.add(arm);
+    const arm = new THREE.Group(); arm.name = s < 0 ? 'armL' : 'armR'; arm.position.set(s * 0.28 * shoulders, 1.42, 0); upper.add(arm);
+    // Centred on the pivot so the arm stays joined to the torso in every pose; a souvenir sleeve covers it otherwise.
+    if (!a.souvenirShirt) add(arm, new THREE.SphereGeometry(0.095, 16, 12), shirt, 0, 0, 0).name = 'shoulderJoint';
     if (a.shirtStyle === 'short') {
       add(arm, new THREE.CapsuleGeometry(0.075, 0.08, 6, 12), shirt, 0, -0.1, 0);
       add(arm, new THREE.CapsuleGeometry(0.065, 0.07, 6, 12), skin, 0, -0.265, 0);
@@ -308,6 +313,10 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
       const drink = add(hand, new THREE.CylinderGeometry(0.045, 0.035, 0.13, 12), mat('#b3dbea', 0.3), 0, -0.04, 0.1);
       drink.name = 'drinkProp'; drink.visible = false;
     }
+  }
+  if (a.souvenirShirt) {
+    const arms = ['armL', 'armR'].map(name => upper.getObjectByName(name));
+    body.userData.shirtFit = addFittedShirt(upper, arms, { shoulders, hips, build: b, height: h * 175 }, a.souvenirShirt);
   }
   // legs (pivot at the hip)
   for (const s of [-1, 1]) {

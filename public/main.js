@@ -15,8 +15,11 @@ import { createTeaParty } from './tea-party.js';
 import { createRideClock } from './ride-clock.js';
 import { nonSlipMaterial } from './ride-surfaces.js';
 import { createRideSigns } from './ride-signage.js';
+import { createParkLights } from './ride-lights.js';
 import { paradeTravel, advanceParadeAngle, createParadeClock } from './parade-motion.js';
 import { initArmband } from './armband.js';
+import { initShop, createVendorDisplays } from './shop.js';
+import { loadShopModels } from './shop-models.js';
 import { createNature } from './nature.js';
 import { createNatureEducation } from './nature-education.js';
 import { loadWildlifeModels } from './wildlife-models.js';
@@ -28,6 +31,7 @@ import { createParkEntrance } from './park-branding.js';
 import { localClockMinutes } from './park-hours.js';
 import { PARK_BRAND, PARK_GLOW_BLUE } from './park-brand.js';
 import { createParkAudio } from './park-audio.js';
+import { createParkAmbience } from './park-ambience.js';
 import { canJoinParade, createParkMascot, PARADE_JOIN_RANGE } from './park-mascot.js';
 import { createParkCameras, renderCameraView } from './park-cameras.js';
 
@@ -72,6 +76,8 @@ $('go').onclick = async () => {
     console.error('Unable to load AngelScript models:', error);
     $('natureRuntimeStatus').textContent = 'AngelScript models unavailable; using simplified models.';
   }
+  try { await loadShopModels(); }
+  catch (error) { console.error('Unable to load AngelScript shop models:', error); }
   $('ui').style.display = 'none'; localStorage.setItem('vf-name', $('name').value);
   start($('name').value || 'Guest', models);
 };
@@ -79,6 +85,20 @@ $('go').onclick = async () => {
 // ---------- World ----------
 function start(name, models) {
   const parkAudio = createParkAudio(rideAudio);
+  const ambience = createParkAmbience(rideAudio);
+  const setAmbience = async requested => {
+    try {
+      const enabled = await ambience.setEnabled(requested);
+      $('parkAmbienceToggle').textContent = `🐦 Park ambience: ${enabled ? 'On' : 'Off'}`;
+      $('parkAmbienceToggle').setAttribute('aria-pressed', String(enabled));
+    } catch (error) {
+      console.error('Unable to change park ambience:', error);
+      $('parkAudioStatus').textContent = error.message || 'Park ambience could not be started.';
+    }
+  };
+  $('parkAmbienceToggle').onclick = () => setAmbience(!ambience.enabled);
+  // The context was created by the Enter button, so ambience may start with the park.
+  if (rideAudio) setAmbience(true);
   $('parkMusicToggle').onclick = async () => {
     try {
       const enabled = await parkAudio.setMusicEnabled(!parkAudio.enabled);
@@ -161,6 +181,7 @@ function start(name, models) {
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(22, 64), new THREE.MeshStandardMaterial({ color: '#d9c9a3' }));
   plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.01; plaza.receiveShadow = true; scene.add(plaza);
   const midwayAvenue = createMidwayAvenue(scene, undefined, parkDetails?.foodTent, parkDetails?.walkwayCurve);
+  createVendorDisplays(scene);
   const parkEntry = createParkEntryArea(scene);
   const mascot = createParkMascot(scene, parkDetails, midwayAvenue.season);
 
@@ -240,6 +261,13 @@ function start(name, models) {
   const bumblebee = createBumblebee(scene, parkDetails);
   const webSlinger = createWebSlinger(scene, parkDetails);
   const teaParty = createTeaParty(scene, parkDetails);
+  const parkLights = createParkLights(scene, {
+    wheel: { 1: wheel },
+    carousel: { 1: carousel },
+    bumblebee: { 0: bumblebee.root, 1: bumblebee.tilt },
+    webSlinger: { 0: webSlinger.root, 1: webSlinger.tilt },
+    teaParty: { 0: teaParty.root, 1: teaParty.tilt }
+  }, parkDetails?.parkLights);
   const beeClock = createBumblebeeClock();
   const spiderClock = createRideClock(WEB_SLINGER.cycleSeconds), teaClock = createRideClock(TEA_PARTY.cycleSeconds);
   const teaAngles = Array(TEA_PARTY.cars).fill(0);
@@ -632,6 +660,7 @@ function start(name, models) {
   ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, avatar, dev: dev.kind }));
   ws.onclose = () => {
     parkAudio.dispose();
+    setAmbience(false);
     $('parkMusicToggle').textContent = '🎵 Park music: Off';
     $('parkMusicToggle').setAttribute('aria-pressed', 'false');
     $('parkEffectsToggle').textContent = '🔔 Ride sound effects: Off';
@@ -891,7 +920,16 @@ function start(name, models) {
   addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
   const chat = $('chat'); chat.style.display = 'block';
   chat.onkeydown = e => { if (e.key === 'Enter' && chat.value) { const cm = moodFromChat(chat.value); if (cm) { chatMood = cm; chatMoodUntil = performance.now() + 8000; } ws.send(JSON.stringify({ t: 'chat', text: chat.value })); $('hud').textContent = `${name}: ${chat.value}`; chat.value = ''; chat.blur(); } };
+  const enjoyPurchase = kind => {
+    if (meDown || riding || carryingId() || me.position.y - footingAt(me.position.x, me.position.z) > 0.1) return false;
+    cancelActivity(); activity = kind; meEmote = null; activityUntil = performance.now() + 4000;
+    return true;
+  };
   const armband = initArmband({
+    createShop: buy => initShop({
+      getAvatar: () => avatar, buy, consume: enjoyPurchase, modelDetails: () => parkDetails?.avatar,
+      wear: design => { avatar = { ...avatar, souvenirShirt: design }; saveAvatar(); onAvatarChange(); }
+    }),
     onAccountChange: signedIn => syncParkAccount(signedIn, signedIn),
     getState: () => ({ position: me.position, name, avatar, activity, needs, interest: avatar.interest, mood: avatar.mood, faults: rideFault.map((fault, i) => fault || (rideOperations[Object.keys(RIDES)[i]]?.staffed === false ? 1 : 0)), weather, xp, connected: ws.readyState === 1 && parkSnapshot, players: [...others.values()].map(g => g.userData.name) }),
     support: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; callMaint(); return 'In-game maintenance requested; this is only a simulation.'; },
@@ -1128,6 +1166,7 @@ function start(name, models) {
     midwayAvenue.update(t, me.position);
     parkEntry.update(t, me.position);
     mascot.update(t, dev.reduceMotion);
+    parkLights.update(t, dev.reduceMotion);
     const grounded = me.position.y - floorY < 0.05;
     stab = balanceFor({ slope: slopeNow, wet: isWetFooting(weather, me.position.x, me.position.z), mud: mudNow, load: carried ? Math.min(1, carried.userData.w / (stats.carryKg || 20)) : 0, hurt: meHurt, tired: vitals.tired ? 1 : 0, sprint: sprinting, agility: avatar.agility, level: avatar.level });
     if (moving && !frozen && grounded && Math.random() < stumbleRate(stab) * dt && vitals.trip()) { speedNow *= 0.3; $('hud').textContent = mudNow ? 'You slipped in the mud!' : 'You lost your footing on the slope!'; }
@@ -1224,6 +1263,10 @@ function start(name, models) {
     parkAudio.updateParadeMusic(Math.hypot(me.position.x - PREHISTORIC_PARADE.x, me.position.z - PREHISTORIC_PARADE.z));
     parkAudio.updateBeeAudio(Math.hypot(me.position.x - BUMBLEBEE.x, me.position.z - BUMBLEBEE.z), beeRunning);
     parkAudio.updateSpiderAudio(Math.hypot(me.position.x - WEB_SLINGER.x, me.position.z - WEB_SLINGER.z));
+    ambience.update({ clockMin, weather, rides: Object.entries(RIDES).map(([key, ride]) => ({
+      distance: Math.hypot(me.position.x - ride.x, me.position.z - ride.z),
+      running: rideOperations[key]?.phase === 'running'
+    })) });
     const animateRestraints = (bars, operation, openAngle) => {
       const phase = operation?.phase || 'loading', occupied = new Set(operation?.seats || []), locked = new Set(operation?.lockedSeats || []);
       bars.forEach((bar, seat) => {

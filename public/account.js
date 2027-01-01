@@ -1,6 +1,6 @@
 import { PARK_AREAS } from './park-passes.js';
 
-export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave, enterArea, onAccountChange = () => {} }) {
+export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave, enterArea, onAccountChange = () => {}, onSouvenirs = () => {} }) {
   const $ = id => document.getElementById(id);
   let email = null, accountLabel = null, revision = 0, pending = null, busy = false, syncing = false, generation = 0;
   const authResult = new URL(location.href).searchParams.get('auth');
@@ -65,6 +65,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
       : 'Use the dance emote for the daily creative activity (20 tokens)';
     $('dailyRewardStatus').textContent = `${explore}. ${creative}.`;
   };
+  const showSouvenirs = data => { if (data.souvenirs) onSouvenirs(data.souvenirs); };
   const showPurchases = data => {
     if (!data.purchases) return;
     $('purchaseHistory').textContent = data.purchases.length
@@ -90,6 +91,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
     revision = data.revision;
     if (data.state) replace(data.state);
     showBalances(data);
+    showSouvenirs(data);
     showPurchases(data);
     showDailyRewards(data);
     showPasses(data);
@@ -101,7 +103,7 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
     onAccountChange(true);
     if (data.state) useServer(data);
     else {
-      revision = 0; showBalances(data); showPurchases(data); showDailyRewards(data); showPasses(data);
+      revision = 0; showBalances(data); showSouvenirs(data); showPurchases(data); showDailyRewards(data); showPasses(data);
       pending = snapshot(); await flush();
     }
     status(`Signed in as ${accountLabel || email}. Armband sync enabled.`);
@@ -140,9 +142,10 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
       if (version !== generation || busy || syncing || pending) return;
       if (email !== data.email) await adopt(data);
       else if (data.revision !== revision) { useServer(data); status('Armband refreshed from your account.'); }
-      else { accountLabel = data.accountLabel; showBalances(data); showPurchases(data); showDailyRewards(data); showPasses(data); }
+      else { accountLabel = data.accountLabel; showBalances(data); showSouvenirs(data); showPurchases(data); showDailyRewards(data); showPasses(data); }
     } catch (error) {
       if (version !== generation) return;
+      if (!email) onSouvenirs(null);
       if (error.status === 401 && email) { generation++; email = null; accountLabel = null; pending = null; replace(null); accountUI(); status('Session expired. Sign in again.'); }
       else if (!email) status(error.status === 401 ? 'Sign in to sync your armband.' : 'Accounts unavailable. Anonymous play still works.');
     }
@@ -258,6 +261,14 @@ export function initAccount({ snapshot, replace, anonymousSave, demoBalanceSave,
     history.replaceState(null, '', location.pathname + location.hash);
     $('checkoutStatus').textContent = result === 'cancelled' ? 'Checkout cancelled; no purchase was added.' : 'Checkout returned. Your balance updates after Stripe confirms payment; this may take a little time.';
   }
+  // Resolves false if the account changed while the purchase was in flight.
+  async function buy(item) {
+    const version = generation;
+    const data = await request('/api/shop/purchase', { method: 'POST', body: JSON.stringify({ email, item }) });
+    if (version !== generation) return false;
+    showBalances(data); showPurchases(data); showSouvenirs(data);
+    return true;
+  }
   loadOAuthProviders(); refresh(); setInterval(refresh, 10000);
-  return { save() { if (email) { demoBalanceSave(); pending = snapshot(); flush(); } else anonymousSave(); } };
+  return { buy, save() { if (email) { demoBalanceSave(); pending = snapshot(); flush(); } else anonymousSave(); } };
 }

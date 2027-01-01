@@ -228,7 +228,7 @@ export function recommendation({ needs, interest, faults, favorite }) {
   return open ? `Try the open ${RIDES[open].label}.` : 'All rides are closed; try a plaza game.';
 }
 
-export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea, customize, onAccountChange }) {
+export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea, customize, onAccountChange, createShop }) {
   const $ = id => document.getElementById(id);
   let saved;
   try { saved = JSON.parse(localStorage.getItem('vf-armband') || '{}'); } catch { saved = {}; }
@@ -533,7 +533,7 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
   };
   renderGroup(); renderPlans(); renderNotifications();
   $('armbandButton').style.display = 'block';
-  $('armbandButton').onclick = () => { onOpen(); panel.classList.add('open'); render(); $('armbandClose').focus(); };
+  $('armbandButton').onclick = () => { onOpen(); panel.classList.add('open'); render(); shop?.render(); $('armbandClose').focus(); };
   $('armbandClose').onclick = () => { panel.classList.remove('open'); $('armbandButton').focus(); };
   panel.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') $('armbandClose').click(); });
   panel.querySelectorAll('[data-buy]').forEach(button => button.onclick = () => { text('armbandPurchase', state.buy(button.dataset.buy)); save(); render(); });
@@ -547,8 +547,10 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
   $('armbandSupport').onclick = () => text('armbandSupportStatus', support());
   $('armbandEmergency').onclick = () => text('armbandSupportStatus', emergency());
   $('armbandChat').onclick = () => { panel.classList.remove('open'); chat(); };
+  const shop = createShop?.(item => account.buy(item));
   account = initAccount({
     onAccountChange,
+    onSouvenirs: owned => shop?.setOwned(owned),
     snapshot: () => JSON.parse(JSON.stringify(state)),
     anonymousSave,
     enterArea: travelArea,

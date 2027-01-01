@@ -4,16 +4,16 @@ import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import createRuntime from '../public/angelscript-runtime.mjs';
 import { buildParkDetails } from '../public/wildlife-models.js';
-import { PREHISTORIC_PARADE, RIDES, withinPrehistoricParade } from '../public/activities.js';
+import { PREHISTORIC_PARADE, RIDES, RIDE_CAPACITY, withinPrehistoricParade } from '../public/activities.js';
 import { createPrehistoricParade } from '../public/prehistoric-parade.js';
 import { createParkAudio } from '../public/park-audio.js';
 import { findPath } from '../nav.js';
-import { paradeTravel, PARADE_CYCLE_SECONDS, PARADE_MAX_SPEED, PARADE_RAMP_SECONDS } from '../public/parade-motion.js';
+import { advanceParadeAngle, createParadeClock, paradeTravel, PARADE_CYCLE_SECONDS, PARADE_MAX_SPEED, PARADE_RAMP_SECONDS } from '../public/parade-motion.js';
 import { MIDWAY_LINKS } from '../public/midway-layout.js';
 import { PARK_BRAND } from '../public/park-brand.js';
 import { World } from '../npc.js';
 
-test('scripted prehistoric carousel provides rideable dinosaurs and log benches', async () => {
+test('scripted carousel provides sixteen rideable dinosaur seats with synchronized poles and arms', async () => {
   const [wasmBinary, script] = await Promise.all([
     readFile(new URL('../public/angelscript-runtime.wasm', import.meta.url)),
     readFile(new URL('../public/park-details.as', import.meta.url), 'utf8')
@@ -24,25 +24,60 @@ test('scripted prehistoric carousel provides rideable dinosaurs and log benches'
   assert.ok(scene.getObjectByName('scriptedParadePlatform'));
   assert.equal(scene.getObjectsByProperty('name', 'paradeFoliage').length, 4);
   assert.ok(scene.getObjectByName('toweringSauropod'));
-  for (const species of ['stegosaurus', 'triceratops', 'sauropod']) {
+  for (const [species, count] of [['stegosaurus', 6], ['triceratops', 5], ['sauropod', 5]]) {
     assert.ok(details[species].length > 10);
-    assert.equal(scene.getObjectsByProperty('name', species).length, 2);
+    assert.equal(scene.getObjectsByProperty('name', species).length, count);
+    const surface = details[`${species}Detail`].filter(part => part[0] === 0);
+    assert.ok(surface.length > 100);
+    assert.ok(surface.some(part => part[2] < -0.5) && surface.some(part => part[2] > 0.5));
   }
-  assert.equal(scene.getObjectsByProperty('name', 'fallenLogBench').length, 2);
-  assert.equal(parade.seats.length, 8);
-  assert.equal(parade.restraints.length, 8);
+  assert.equal(scene.getObjectsByProperty('name', 'paradeFoliageDetail').length, 4);
+  assert.ok(scene.getObjectByName('paradeIslandDetail'));
+  assert.ok(details.paradeFoliageDetail.length > 50);
+  assert.ok(details.paradeIslandDetail.length > 10);
+  assert.equal(scene.getObjectsByProperty('name', 'fallenLogBench').length, 0);
+  assert.equal(parade.seats.length, 16);
+  assert.equal(parade.seats.length, RIDE_CAPACITY.carousel);
+  assert.equal(parade.restraints.length, 16);
+  assert.equal(scene.getObjectByName('paradeNonSlipDeck').material.color.getHexString(), '3e8b37');
+  const deckTop = 0.24;
   scene.updateMatrixWorld(true);
   for (const seat of parade.seats) {
     const position = seat.getWorldPosition(new THREE.Vector3());
     assert.ok(withinPrehistoricParade(position.x, position.z));
     assert.equal(parade.restraints[parade.seats.indexOf(seat)].parent, seat);
+    const saddle = seat.getObjectByName('paradeSaddle');
+    assert.ok(Math.abs(seat.position.y + saddle.position.y + saddle.geometry.parameters.height / 2 - deckTop - 0.9144) < 0.00001);
+    const pole = seat.getObjectByName('paradeSeatPole'), arm = seat.getObjectByName('paradeSeatArm');
+    assert.ok(pole && arm && pole.position.z > 0);
+    const dinosaur = seat.children.find(child => ['stegosaurus', 'triceratops', 'sauropod'].includes(child.name));
+    const skin = dinosaur.getObjectByName('paradeSkin');
+    assert.ok(skin.children.every(mesh => mesh.isInstancedMesh));
+    assert.equal(skin.children.reduce((sum, mesh) => sum + mesh.count, 0), details[`${dinosaur.name}Detail`].filter(part => part[0] === 0).length);
+    if (dinosaur.name === 'stegosaurus') {
+      const plates = dinosaur.getObjectByName('paradePlates').children[0];
+      assert.equal(plates.geometry.type, 'OctahedronGeometry');
+      assert.equal(plates.count, 18);
+    }
+    if (dinosaur.name === 'triceratops') assert.equal(dinosaur.getObjectByName('paradeHorns').children[0].geometry.type, 'ConeGeometry');
+    const neck = dinosaur.children[12];
+    assert.ok(Math.abs(pole.position.x - neck.position.x * dinosaur.scale.x) < neck.scale.x * dinosaur.scale.x);
+    assert.ok(Math.abs(pole.position.z - neck.position.z * dinosaur.scale.z) < neck.scale.z * dinosaur.scale.z);
+    const poleTop = pole.localToWorld(new THREE.Vector3(0, pole.geometry.parameters.height / 2, 0));
+    const armHalf = new THREE.Vector3(0, arm.geometry.parameters.height / 2, 0);
+    const armStart = arm.localToWorld(armHalf.clone().negate());
+    const armEnd = arm.localToWorld(armHalf);
+    assert.ok(poleTop.distanceTo(armStart) < 0.00001);
+    assert.ok(Math.hypot(armEnd.x - PREHISTORIC_PARADE.x, armEnd.z - PREHISTORIC_PARADE.z) < 0.001);
+    assert.ok(Math.abs(armEnd.y - scene.getObjectByName('paradeArmHub').getWorldPosition(new THREE.Vector3()).y) < 0.01);
   }
-  const logHeight = parade.seats[6].position.y, before = parade.seats[0].position.y;
-  parade.update(1.9, PREHISTORIC_PARADE, true, 1);
+  const before = parade.seats[0].position.y;
+  parade.update(1.9, PREHISTORIC_PARADE, true, 1, false, 3);
   parade.carousel.rotation.y = 1;
-  parade.update(2, PREHISTORIC_PARADE, true, 1);
+  parade.update(2, PREHISTORIC_PARADE, true, 1, false, 3.1);
   assert.notEqual(parade.seats[0].position.y, before);
-  assert.equal(parade.seats[6].position.y, logHeight);
+  assert.ok(parade.seats.some(seat => seat.position.y > seat.userData.baseY));
+  assert.ok(parade.seats.some(seat => seat.position.y < seat.userData.baseY));
   assert.equal(calls.length, 1);
   assert.equal(rustles.length, 1);
   const glow = scene.getObjectByName('paradeGlowRim');
@@ -56,6 +91,60 @@ test('scripted prehistoric carousel provides rideable dinosaurs and log benches'
   const dapple = parade.carousel.children.find(child => child.material?.transparent && child.material?.opacity === 0);
   assert.ok(dapple);
   assert.equal(findPath(17, -10, RIDES.carousel.x, RIDES.carousel.z, 0.3).snapped, false);
+  for (const elapsed of [0, 3, 7, 10, 14]) {
+    parade.carousel.rotation.y = -paradeTravel(elapsed);
+    parade.update(elapsed, PREHISTORIC_PARADE, true, 1, false, elapsed);
+    scene.updateMatrixWorld(true);
+    for (let i = 0; i < parade.seats.length; i++) {
+      const seat = parade.seats[i], next = parade.seats[(i + 1) % parade.seats.length];
+      const model = item => item.children.find(child => ['stegosaurus', 'triceratops', 'sauropod'].includes(child.name));
+      const boxes = model(next).children.map(child => new THREE.Box3().setFromObject(child));
+      for (const mesh of model(seat).children) {
+        const bounds = new THREE.Box3().setFromObject(mesh);
+        assert.ok(boxes.every(box => !box.intersectsBox(bounds)), 'neighboring dinosaurs overlap');
+      }
+      const pole = seat.getObjectByName('paradeSeatPole'), arm = seat.getObjectByName('paradeSeatArm');
+      const poleTop = pole.localToWorld(new THREE.Vector3(0, pole.geometry.parameters.height / 2, 0));
+      const armStart = arm.localToWorld(new THREE.Vector3(0, -arm.geometry.parameters.height / 2, 0));
+      assert.ok(poleTop.distanceTo(armStart) < 0.00001);
+    }
+  }
+  for (const seat of parade.seats) seat.position.y = seat.userData.baseY - 0.2286;
+  scene.updateMatrixWorld(true);
+  for (const seat of parade.seats) {
+    const dinosaur = seat.children.find(child => ['stegosaurus', 'triceratops', 'sauropod'].includes(child.name));
+    assert.ok(new THREE.Box3().setFromObject(dinosaur).min.y >= parade.carousel.position.y + deckTop - 0.001);
+  }
+});
+
+test('carousel seat motion is phased, bounded, smooth and identical for synchronized clients', () => {
+  const first = createPrehistoricParade(new THREE.Scene(), null);
+  const second = createPrehistoricParade(new THREE.Scene(), null);
+  assert.equal(first.seats.length, 16);
+  assert.equal(first.carousel.getObjectsByProperty('name', 'paradeSeatPole').length, 16);
+  assert.equal(first.carousel.getObjectsByProperty('name', 'paradeSeatArm').length, 16);
+  let minimum = Infinity, maximum = -Infinity, last = first.seats.map(seat => seat.position.y);
+  for (let t = 0; t <= PARADE_CYCLE_SECONDS; t += 0.02) {
+    const angle = -paradeTravel(t);
+    for (const ride of [first, second]) {
+      ride.carousel.rotation.y = angle;
+      ride.update(t, PREHISTORIC_PARADE, true, 1, false, t);
+    }
+    first.seats.forEach((seat, i) => {
+      const offset = seat.position.y - seat.userData.baseY;
+      minimum = Math.min(minimum, offset); maximum = Math.max(maximum, offset);
+      assert.ok(Math.abs(offset) <= 0.228601);
+      assert.ok(Math.abs(seat.position.y - last[i]) < 0.01);
+      assert.ok(Math.abs(seat.position.y - second.seats[i].position.y) < 1e-10);
+      last[i] = seat.position.y;
+    });
+  }
+  assert.ok(minimum < -0.228 && maximum > 0.228);
+  assert.ok(Math.abs(maximum - minimum - 0.4572) < 0.001);
+  first.update(15, PREHISTORIC_PARADE, false, 1, false, PARADE_CYCLE_SECONDS);
+  assert.ok(first.seats.every(seat => Math.abs(seat.position.y - seat.userData.baseY) < 1e-9));
+  first.update(16, PREHISTORIC_PARADE, true, 1, true, 5);
+  assert.ok(first.seats.every(seat => Math.abs(seat.position.y - seat.userData.baseY) < 1e-9));
 });
 
 test('carousel accelerates and brakes smoothly, with cam motion tied to rotation', () => {
@@ -65,12 +154,33 @@ test('carousel accelerates and brakes smoothly, with cam motion tied to rotation
   assert.ok(Math.abs(velocity(PARADE_RAMP_SECONDS + 1) - PARADE_MAX_SPEED) < 0.001);
   assert.ok(velocity(PARADE_CYCLE_SECONDS - delta) < 0.001);
   assert.equal(paradeTravel(PARADE_CYCLE_SECONDS + 2), paradeTravel(PARADE_CYCLE_SECONDS));
+  const clock = createParadeClock();
+  clock.sync({ phase: 'running', cycle: 1, elapsed: 4 });
+  assert.equal(clock.advance(0), 4);
+  clock.sync({ phase: 'running', cycle: 1, elapsed: 3 });
+  const corrected = clock.advance(0.1);
+  assert.ok(corrected > 4 && corrected < 4.1);
+  clock.sync({ phase: 'stopped', cycle: 1 });
+  assert.equal(clock.advance(2), corrected);
+  clock.sync({ phase: 'running', cycle: 2, elapsed: 0.5 });
+  assert.equal(clock.advance(0), 0.5);
   const world = new World(new Map(), () => {});
   const ride = world.rides.carousel;
   ride.phase = 'running'; ride.timer = ride.cycleSeconds;
   world.rideOperations = dt => { ride.timer = Math.max(0, ride.timer - dt); if (!ride.timer) ride.phase = 'unloading'; };
-  for (let i = 0; i < 140; i++) world.update(0.1);
-  assert.ok(Math.abs(world.rideAngles[1] - paradeTravel(PARADE_CYCLE_SECONDS)) < 0.001);
+  let previous = 0;
+  for (let i = 0; i < 140; i++) {
+    world.update(0.1);
+    assert.ok(world.rideAngles[1] <= previous + 1e-10);
+    previous = world.rideAngles[1];
+  }
+  assert.ok(Math.abs(world.rideAngles[1] + paradeTravel(PARADE_CYCLE_SECONDS)) < 0.001);
+  const east = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), world.rideAngles[1] / 6);
+  assert.ok(east.z > 0, 'clockwise as seen from above');
+  for (const target of [-1, 0, 1, Math.PI - 0.01, -Math.PI + 0.01]) {
+    assert.ok(advanceParadeAngle(0, target, 0.02, 0.1) <= 0, 'snapshot correction must not reverse the ride');
+    assert.ok(advanceParadeAngle(0, target, 0, 0.1) <= 0);
+  }
 });
 
 test('park music selects the ride melody only near the carousel', async () => {

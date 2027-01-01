@@ -14,3 +14,36 @@ export function paradeTravel(elapsed) {
   const remaining = PARADE_CYCLE_SECONDS - t;
   return speed * (PARADE_CYCLE_SECONDS - ramp) - rampDistance(remaining, ramp, speed);
 }
+
+export function advanceParadeAngle(angle, target, distance, dt) {
+  const difference = Math.atan2(Math.sin(target - angle), Math.cos(target - angle));
+  const correction = difference * (1 - Math.exp(-4 * dt));
+  return angle + Math.min(0, -Math.max(0, distance) + correction);
+}
+
+export function createParadeClock() {
+  let elapsed = 0, target = 0, phase = 'loading', cycle = 0;
+  return {
+    sync(operation) {
+      const nextPhase = operation?.phase ?? 'loading', nextCycle = operation?.cycle ?? 0;
+      if (nextPhase === 'running' && Number.isFinite(operation.elapsed)) {
+        target = Math.max(0, Math.min(PARADE_CYCLE_SECONDS, operation.elapsed));
+        if (phase !== 'running' || cycle !== nextCycle) elapsed = target;
+      } else if (nextPhase === 'unloading') {
+        elapsed = PARADE_CYCLE_SECONDS;
+      } else if (nextPhase !== 'stopped') {
+        elapsed = 0;
+      }
+      phase = nextPhase;
+      cycle = nextCycle;
+    },
+    advance(dt) {
+      if (phase === 'running') {
+        target = Math.min(PARADE_CYCLE_SECONDS, target + dt);
+        const correction = Math.max(-0.25, Math.min(0.25, (target - elapsed) * 2));
+        elapsed = Math.min(PARADE_CYCLE_SECONDS, elapsed + dt * (1 + correction));
+      }
+      return elapsed;
+    }
+  };
+}

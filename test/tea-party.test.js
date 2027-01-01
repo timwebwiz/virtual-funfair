@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -127,10 +129,21 @@ test('Tea Party boards multiple players and synchronizes valid steering over Web
   listener.listen(0, '127.0.0.1'); await once(listener, 'listening');
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
-  const server = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(() => server.kill());
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'funfair-tea-'));
+  const origin = 'http://localhost:3000', base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port), PUBLIC_ORIGIN: origin, DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(async () => { if (server.exitCode === null) { server.kill(); await once(server, 'exit'); } await rm(dir, { recursive: true, force: true }); });
   await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw new Error('Server did not start'); })]);
-  const sockets = [new WebSocket(`ws://127.0.0.1:${port}`), new WebSocket(`ws://127.0.0.1:${port}`)];
+  const cookies = [];
+  for (const email of ['one@example.com', 'two@example.com']) {
+    const response = await fetch(`${base}/api/register`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'long password' }) });
+    assert.equal(response.status, 200);
+    const cookie = response.headers.get('set-cookie').split(';')[0];
+    const pass = await fetch(`${base}/api/passes/travel`, { method: 'POST', headers: { origin, cookie, 'content-type': 'application/json' }, body: JSON.stringify({ email, area: 'midway' }) });
+    assert.equal(pass.status, 200);
+    cookies.push(cookie);
+  }
+  const sockets = cookies.map(cookie => new WebSocket(`ws://127.0.0.1:${port}`, { headers: { origin, cookie } }));
   t.after(() => sockets.forEach(socket => socket.terminate()));
   await Promise.all(sockets.map(socket => once(socket, 'open')));
   for (const [i, socket] of sockets.entries()) {

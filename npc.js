@@ -258,7 +258,7 @@ export class World {
     if (this.rides.wheel.state === 'ok' && this.rides.wheel.phase === 'running') this.rideAngles[0] = (this.rideAngles[0] + dt * 0.15) % (Math.PI * 2);
     if (carousel.state === 'ok' && previousElapsed !== null) {
       const elapsed = carousel.phase === 'running' ? carousel.cycleSeconds - carousel.timer : carousel.cycleSeconds;
-      this.rideAngles[1] = (this.rideAngles[1] + paradeTravel(elapsed) - paradeTravel(previousElapsed)) % (Math.PI * 2);
+      this.rideAngles[1] = (this.rideAngles[1] - (paradeTravel(elapsed) - paradeTravel(previousElapsed))) % (Math.PI * 2);
     }
     // management resupplies stations
     this.supplyT -= dt;

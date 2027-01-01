@@ -8,7 +8,7 @@ export const FACILITIES = [
   { id: 'sport', label: 'Ball game', x: 7, z: 10, color: '#4b9b66' }
 ];
 export const MEGASAURUS = Object.freeze({ x: -28, z: -52, height: 12, radius: 10, yaw: Math.PI / 4, cabinOffset: 1.75, entranceZ: -41 });
-export const PREHISTORIC_PARADE = Object.freeze({ x: 24, z: -29, radius: 10.5, halfWidth: 12.5, entranceZ: -14.5, seatRadius: 7 });
+export const PREHISTORIC_PARADE = Object.freeze({ x: 24, z: -29, radius: 10.5, halfWidth: 12.5, entranceZ: -14.5, seatRadius: 8.2, seats: 16 });
 export const BUMBLEBEE = Object.freeze({ x: 42, z: 0, radius: 9.5, halfWidth: 11, entranceZ: 13, cars: 3, seatsPerCar: 8, cycleSeconds: 48 });
 export const WEB_SLINGER = Object.freeze({ x: -37, z: -20, radius: 9.5, halfWidth: 11, entranceZ: -7, cars: 8, seatsPerCar: 2, cycleSeconds: 56 });
 export const TEA_PARTY = Object.freeze({ x: 25, z: -56, radius: 7.5, halfWidth: 8.5, entranceZ: -45.5, cars: 4, seatsPerCar: 4, cycleSeconds: 50 });
@@ -28,7 +28,7 @@ export const RIDES = {
   webSlinger: { label: 'The Web Slinger', theme: 'A spider-themed spinning adventure', themeColor: '#984ed1', ticketCost: 5, x: WEB_SLINGER.x, z: WEB_SLINGER.entranceZ },
   teaParty: { label: 'Tea Party', theme: 'Alice, the Mad Hatter and Chester the Cheshire Cat', themeColor: '#e65da7', ticketCost: 5, x: TEA_PARTY.x, z: TEA_PARTY.entranceZ }
 };
-export const RIDE_CAPACITY = Object.freeze({ wheel: 12, carousel: 8, bumblebee: BUMBLEBEE.cars * BUMBLEBEE.seatsPerCar, webSlinger: WEB_SLINGER.cars * WEB_SLINGER.seatsPerCar, teaParty: TEA_PARTY.cars * TEA_PARTY.seatsPerCar });
+export const RIDE_CAPACITY = Object.freeze({ wheel: 12, carousel: PREHISTORIC_PARADE.seats, bumblebee: BUMBLEBEE.cars * BUMBLEBEE.seatsPerCar, webSlinger: WEB_SLINGER.cars * WEB_SLINGER.seatsPerCar, teaParty: TEA_PARTY.cars * TEA_PARTY.seatsPerCar });
 export const RIDE_APPROACHES = Object.entries({ wheel: 3, carousel: 2, bumblebee: 2, webSlinger: 2, teaParty: 2 }).map(([ride, depth]) => ({
   ride, x: RIDES[ride].x, z: RIDES[ride].z, depth, width: 3.6, rampDepth: 0.55
 }));

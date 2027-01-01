@@ -7,14 +7,14 @@ import { LEVELS, levelFor, statsFor, Vitals, tripChance, feelTemp, moodFromChat,
 import { HILLS, MUD, heightAt, slopeAlong, onMud } from './terrain.js';
 import { detectDevice, pollGamepad, QualityGovernor, applyParkQuality } from './device.js';
 import { Needs, FACILITIES, RIDES, BUMBLEBEE, WEB_SLINGER, TEA_PARTY, MEGASAURUS, PREHISTORIC_PARADE, RIDE_APPROACHES, RIDE_BARRIERS, LADDER, nearLadder, nearbyFacility, isWetFooting, scoreTiming, rideNameInSentence } from './activities.js';
-import { advanceMegasaurus, createMegasaurusCabin, createMegasaurusTheme } from './megasaurus.js';
+import { advanceMegasaurus, createMegasaurusCabin, createMegasaurusSupports, createMegasaurusTheme } from './megasaurus.js';
 import { createPrehistoricParade } from './prehistoric-parade.js';
 import { createBumblebee, createBumblebeeClock } from './bumblebee.js';
 import { createWebSlinger } from './web-slinger.js';
 import { createTeaParty } from './tea-party.js';
 import { nonSlipMaterial } from './ride-surfaces.js';
 import { createRideSigns } from './ride-signage.js';
-import { paradeTravel } from './parade-motion.js';
+import { paradeTravel, advanceParadeAngle, createParadeClock } from './parade-motion.js';
 import { initArmband } from './armband.js';
 import { createNature } from './nature.js';
 import { createNatureEducation } from './nature-education.js';
@@ -190,6 +190,7 @@ function start(name, models) {
   wheelMount.position.set(MEGASAURUS.x, MEGASAURUS.height, MEGASAURUS.z);
   wheelMount.rotation.y = MEGASAURUS.yaw;
   scene.add(wheelMount);
+  createMegasaurusSupports(wheelMount, parkDetails?.wheelSupports);
   const wheel = new THREE.Group();
   wheelMount.add(wheel);
   let wheelTargetAngle = null;
@@ -233,6 +234,7 @@ function start(name, models) {
   const parade = createPrehistoricParade(scene, parkDetails, parkAudio.playDinosaurCall, parkAudio.playFoliageRustle);
   const { carousel, seats: paradeSeats, restraints: paradeRestraints } = parade;
   let paradeTargetAngle = null, paradeElapsed = 0;
+  const paradeClock = createParadeClock();
   const bumblebee = createBumblebee(scene, parkDetails);
   const webSlinger = createWebSlinger(scene, parkDetails);
   const teaParty = createTeaParty(scene, parkDetails);
@@ -646,6 +648,11 @@ function start(name, models) {
       parkSnapshot = true;
       const previousRideOperations = rideOperations;
       weather = m.w; syncLitter(m.l || []); rideFault = m.r || Object.keys(RIDES).map(() => 0); rideOperations = m.ops || {};
+      paradeClock.sync(rideOperations.carousel);
+      if (rideOperations.carousel?.phase === 'running' &&
+          (previousRideOperations.carousel?.phase !== 'running' || previousRideOperations.carousel.cycle !== rideOperations.carousel.cycle)) {
+        paradeElapsed = paradeClock.advance(0);
+      }
       beeClock.sync(rideOperations.bumblebee);
       if (rideOperations.webSlinger?.phase === 'running') spiderElapsed = rideOperations.webSlinger.elapsed ?? 0;
       else if (rideOperations.webSlinger?.phase !== 'stopped') spiderElapsed = 0;
@@ -673,7 +680,6 @@ function start(name, models) {
         wheelTargetAngle = m.angles[0];
         if (!previousRideOperations.wheel) wheel.rotation.z = wheelTargetAngle;
         paradeTargetAngle = m.angles[1];
-        paradeElapsed = rideOperations.carousel?.elapsed ?? 0;
         if (!previousRideOperations.carousel) carousel.rotation.y = paradeTargetAngle;
       }
       $('cl').textContent = m.cl; {
@@ -1096,10 +1102,23 @@ function start(name, models) {
       rideOperations.teaParty.cups?.forEach((cup, i) => { teaAngles[i] += cup.speed * dt; });
     }
     teaParty.update(teaElapsed, teaAngles, rideOperations.teaParty?.phase, dt);
+    const nextParadeElapsed = paradeClock.advance(dt);
+    if (paradeTargetAngle !== null) {
+      if (rideOperations.carousel?.phase === 'running') {
+        const distance = paradeTravel(nextParadeElapsed) - paradeTravel(paradeElapsed);
+        paradeTargetAngle -= distance;
+        carousel.rotation.y = advanceParadeAngle(carousel.rotation.y, paradeTargetAngle, distance, dt);
+      }
+    }
+    paradeElapsed = nextParadeElapsed;
+    const night = clockMin < 360 || clockMin > 1200, dusk = (clockMin > 1020 && clockMin <= 1200) || (clockMin >= 360 && clockMin < 480);
+    const lit = night ? 0.25 : dusk ? 0.6 : 1;
+    parade.update(t, me.position, rideOperations.carousel?.phase === 'running', lit * (weather === 'rain' ? 0.5 : 1), dev.reduceMotion, paradeElapsed);
     if (riding) {
       const seat = riding === 'wheel' ? cabins[rideSeat] : riding === 'carousel' ? paradeSeats[rideSeat] : riding === 'bumblebee' ? bumblebee.seats[rideSeat] : riding === 'webSlinger' ? webSlinger.seats[rideSeat] : teaParty.seats[rideSeat];
       seat.getWorldPosition(me.position);
       me.position.y += riding === 'wheel' ? -0.5 : 0.4;
+      if (riding === 'carousel') me.rotation.y = carousel.rotation.y + seat.rotation.y;
       vy = 0;
     }
     const floorY = heightAt(me.position.x, me.position.z) + (meDown ? 0.25 : 0);
@@ -1194,25 +1213,12 @@ function start(name, models) {
       }
       g.position.y = heightAt(g.position.x, g.position.z) + (u.down ? 0.25 : 0);
     });
-    const night = clockMin < 360 || clockMin > 1200, dusk = (clockMin > 1020 && clockMin <= 1200) || (clockMin >= 360 && clockMin < 480);
-    const lit = night ? 0.25 : dusk ? 0.6 : 1;
     scanShadows(performance.now());
     sun.intensity = 2.2 * lit * (weather === 'rain' ? 0.5 : 1);
     const target = night ? new THREE.Color('#0b1030') : weather === 'rain' ? sky.rain : dusk ? new THREE.Color('#ff9a6b') : sky.clear;
     scene.background.lerp(target, 0.02); scene.fog.color.copy(scene.background);
     rain.visible = weather === 'rain' && lite < 2;
     if (rain.visible) { rain.position.set(me.position.x, 0, me.position.z); const p = rain.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) - dt * 18; if (y < 0) y = 30; p.setY(i, y); } p.needsUpdate = true; }
-    if (paradeTargetAngle !== null) {
-      if (rideOperations.carousel?.phase === 'running') {
-        const distance = paradeTravel(paradeElapsed + dt) - paradeTravel(paradeElapsed);
-        paradeElapsed += dt;
-        paradeTargetAngle += distance;
-        carousel.rotation.y += distance;
-      }
-      const difference = Math.atan2(Math.sin(paradeTargetAngle - carousel.rotation.y), Math.cos(paradeTargetAngle - carousel.rotation.y));
-      carousel.rotation.y += difference * (1 - Math.exp(-4 * dt));
-    }
-    parade.update(t, me.position, rideOperations.carousel?.phase === 'running', lit * (weather === 'rain' ? 0.5 : 1), dev.reduceMotion);
     bumblebee.updateLighting(lit * (weather === 'rain' ? 0.5 : 1));
     webSlinger.updateTheme(t, me.position, lit * (weather === 'rain' ? 0.5 : 1), dev.reduceMotion);
     parkAudio.updateParadeMusic(Math.hypot(me.position.x - PREHISTORIC_PARADE.x, me.position.z - PREHISTORIC_PARADE.z));

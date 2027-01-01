@@ -224,16 +224,12 @@ void build(int kind) {
     if (kind == 13) {
       part(0, 0, 0, -0.18, 1.15, 0.40, 0.35, 0.55, 0);
       part(0, 1, 0, -0.22, 1.58, 0.32, 0.23, 0.38, 0);
-      for (int i = 0; i < 6; i++)
-        part(0, 2, 0, 0.52, -1.0 + i * 0.38, 0.10, 0.48 - (i % 2) * 0.08, 0.22, 0);
       for (int side = -1; side <= 1; side += 2)
         part(0, 2, side * 0.23, -0.12, -2.35, 0.08, 0.32, 0.08, side * -0.7);
     } else if (kind == 14) {
       part(0, 0, 0, 0.05, 1.03, 0.75, 0.65, 0.26, 0);
       part(0, 0, 0, -0.20, 1.38, 0.56, 0.42, 0.58, 0);
       part(0, 2, 0, -0.35, 1.90, 0.30, 0.20, 0.18, 0);
-      for (int side = -1; side <= 1; side += 2)
-        part(0, 2, side * 0.38, 0.14, 1.67, 0.10, 0.13, 0.47, 0);
     } else {
       part(0, 0, 0, 0.35, 1.15, 0.36, 0.95, 0.42, 0.25);
       part(0, 0, 0, 1.15, 1.40, 0.30, 0.72, 0.34, 0.15);
@@ -481,6 +477,95 @@ void build(int kind) {
       part(0, 1, dx * 0.13, 0.58, dz * 0.13, 0.055 + ax * 0.085, 0.035, 0.055 + az * 0.085, 0);
     }
     part(0, 2, 0, 0.61, 0, 0.075, 0.045, 0.075, 0);
+  } else if (kind == 41) {
+    // Positions are ground-level endpoints; scales on beams are inward and upward offsets.
+    for (int side = -1; side <= 1; side += 2) {
+      for (int depth = -1; depth <= 1; depth += 2) {
+        part(0, 0, side * 1.5, 0.20, depth * 5.2, 1.5, 8.0, 3.774, 0);
+        part(2, 1, side * 1.5, 0.10, depth * 5.2, 0.85, 0.20, 0.85, 0);
+      }
+      part(1, 2, 0, 0.20, side * 6.4, 0.01, 6.8, 5.156, 0);
+      part(2, 1, 0, 0.10, side * 6.4, 0.85, 0.20, 0.85, 0);
+    }
+  } else if (kind == 42) {
+    // Seat center, dinosaur scale and tangent-facing angle on the rotating deck.
+    for (int i = 0; i < 16; i++) {
+      float angle = i * 0.3926990817;
+      float reduced = i <= 4 ? angle : (i <= 12 ? angle - 3.141592654 : angle - 6.283185307);
+      float sign = i > 4 && i <= 12 ? -1.0 : 1.0;
+      part(0, i % 3, 8.2 * sign * natureCos(reduced), 0.8744, 8.2 * sign * natureSin(reduced), 0.8, 0.42, 0.55, -angle);
+    }
+  } else if (kind == 43) {
+    // Pole runs through the dinosaur's neck; arm terminates at the central hub.
+    part(0, 0, 0, 2.675, 0.63, 0.075, 6.65, 0.075, 0);
+    part(1, 0, -8.2, 6.0, 0, 0.075, 1, 1, 0);
+    part(2, 0, 0, 0.22, 0, 0.7, 0.12, 0.65, 0);
+  } else if (kind >= 44 && kind <= 46) {
+    // Skin scutes follow the flanks of the body ellipsoid, with smaller natural variations.
+    for (int side = -1; side <= 1; side += 2) {
+      for (int col = -4; col <= 4; col++) {
+        int edge = col < 0 ? -col : col;
+        float taper = edge == 4 ? 0.58 : (edge == 3 ? 0.80 : (edge == 2 ? 0.92 : (edge == 1 ? 0.98 : 1.0)));
+        for (int row = -2; row <= 2; row++) {
+          float angle = row * 0.30 + ((col + side + 10) % 3 - 1) * 0.025;
+          float offset = ((row + col + 12) % 3 - 1) * 0.035;
+          int shade = (col + row + 12) % 5 == 0 ? 1 : 4;
+          part(0, shade, side * 0.805 * taper * natureCos(angle),
+            -0.22 + 0.64 * taper * natureSin(angle), col * 0.23 + offset,
+            0.012, 0.026 + ((col + 4) % 3) * 0.004, 0.042 + ((row + 2) % 2) * 0.006, 0);
+        }
+      }
+      // Claws, eyelids, pupils and nostrils provide distinct facial features.
+      for (int leg = -1; leg <= 1; leg += 2)
+        for (int toe = -1; toe <= 1; toe++)
+          part(0, 2, side * 0.55 + toe * 0.13, -1.36, leg * 0.72 + 0.31, 0.055, 0.07, 0.11, 0);
+      float eyeY = kind == 46 ? 1.83 : 0.04;
+      float eyeZ = kind == 46 ? 1.84 : 1.48;
+      part(0, 5, side * 0.31, eyeY, eyeZ, 0.065, 0.060, 0.065, 0);
+      part(0, 3, side * 0.365, eyeY, eyeZ + 0.02, 0.018, 0.032, 0.032, 0);
+      float noseY = kind == 46 ? 1.68 : -0.17;
+      float noseZ = kind == 46 ? 2.30 : 1.90;
+      part(0, 3, side * 0.20, noseY, noseZ, 0.035, 0.035, 0.025, 0);
+    }
+    if (kind == 44) {
+      for (int side = -1; side <= 1; side += 2)
+        for (int i = 0; i < 9; i++)
+          part(1, 2, side * 0.10, 0.52, -1.0 + i * 0.24 + side * 0.06, 0.055, 0.40 - (i % 3) * 0.045, 0.16, 0);
+    } else if (kind == 45) {
+      for (int side = -1; side <= 1; side += 2)
+        part(2, 2, side * 0.38, 0.14, 1.67, 0.10, 0.13, 0.47, 0);
+    } else {
+      for (int i = 0; i < 5; i++)
+        part(1, 1, 0, 0.43, -0.75 + i * 0.34, 0.09, 0.15, 0.13, 0);
+    }
+  } else if (kind == 47) {
+    // Bark fissures, individual fern leaflets, hanging vines and leaf midribs.
+    for (int side = -1; side <= 1; side += 2) {
+      for (int row = 0; row < 7; row++) {
+        part(0, 4, side * 0.25, 0.45 + row * 0.50, 0.12, 0.035, 0.21, 0.035, side * 0.08);
+        part(0, 2, side * 0.12, 0.42 + row * 0.50, -0.25, 0.028, 0.22, 0.028, side * -0.1);
+      }
+      for (int leaf = 0; leaf < 8; leaf++) {
+        float height = 0.25 + leaf * 0.13;
+        float spread = 0.18 + leaf * 0.07;
+        part(0, 3, side * spread, height, 0.66, 0.11, 0.22 - leaf * 0.012, 0.045, side * -0.85);
+        part(0, 1, side * spread, height + 0.04, -0.72, 0.10, 0.20 - leaf * 0.01, 0.045, side * -0.75);
+      }
+      part(0, 2, side * 0.95, 2.8, 0.14, 0.035, 1.1, 0.035, side * 0.17);
+      for (int leaf = 0; leaf < 5; leaf++)
+        part(0, 3, side * (0.96 + (leaf % 2) * 0.09), 2.05 + leaf * 0.35, 0.16, 0.10, 0.17, 0.035, side * 0.6);
+    }
+    for (int leaf = -2; leaf <= 2; leaf++)
+      part(0, 3, leaf * 0.55, 4.1 - leaf * leaf * 0.08, 0.14, 0.035, 1.16, 0.035, -leaf * 0.38);
+  } else if (kind == 48) {
+    // Mossy boulders and fossil bones grouped around the central planting island.
+    for (int side = -1; side <= 1; side += 2) {
+      part(0, 0, side * 2.65, 0.50, -0.2, 0.65, 0.35, 0.50, side * 0.14);
+      part(0, 1, side * 2.65, 0.75, -0.2, 0.52, 0.12, 0.42, side * 0.14);
+      part(0, 2, side * 2.0, 0.48, 1.25, 0.52, 0.08, 0.09, side * 0.18);
+      for (int rib = 0; rib < 4; rib++)
+        part(0, 2, side * (1.72 + rib * 0.20), 0.53, 1.25, 0.045, 0.18, 0.055, side * -0.35);
+    }
   } else if (kind >= 100 && kind <= 116) {
     // Counter-rotation samples keep the hanging capsule level as the wheel turns.
     float angle = (kind - 100) * 0.3926990817;

@@ -2,13 +2,13 @@ import * as THREE from 'three';
 
 const natureGeometry = new THREE.SphereGeometry(1, 8, 6);
 
-export function addInstancedModelParts(parent, parts, materials, name) {
+export function addInstancedModelParts(parent, parts, materials, name, geometry = natureGeometry) {
   const group = new THREE.Group(), transform = new THREE.Object3D();
   group.name = name;
   materials.forEach((material, color) => {
     const own = parts.filter(part => part[1] === color);
     if (!own.length) return;
-    const mesh = new THREE.InstancedMesh(natureGeometry, material, own.length);
+    const mesh = new THREE.InstancedMesh(geometry, material, own.length);
     own.forEach(([, , x, y, z, sx, sy, sz, rotation], i) => {
       transform.position.set(x, y, z);
       transform.scale.set(sx, sy, sz);

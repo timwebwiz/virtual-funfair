@@ -41,6 +41,8 @@ test('deletion expires open checkouts, revokes sessions and de-identifies retain
   const cookie = (await api('/api/register', { email, password })).cookie;
   const secondSession = await api('/api/login', { email, password });
   const userId = accounts.userIdFromRequest({ headers: { cookie } });
+  const session = accounts.sessionFromRequest({ headers: { cookie } });
+  assert.equal(accounts.debitTickets(userId, session, 'wheel'), 95);
   moderation.action(userId, 'warning', 'A private warning');
   moderation.report(userId, { userId, name: 'Player name' }, 'A private report');
   assert.equal((await api('/api/checkout', { email }, cookie)).status, 200);
@@ -66,6 +68,7 @@ test('deletion expires open checkouts, revokes sessions and de-identifies retain
   assert.equal(sessions.get('cs_1').status, 'expired');
   assert.equal(sessions.get('cs_2').status, 'expired');
   assert.equal((await api('/api/me', undefined, cookie)).status, 401);
+  assert.throws(() => accounts.debitTickets(userId, session, 'wheel'), /session required/i);
   assert.equal((await api('/api/me', undefined, secondSession.cookie)).status, 401);
   assert.equal((await api('/api/login', { email, password })).status, 401);
   const db = new DatabaseSync(path.join(dir, 'funfair.sqlite'));
@@ -73,6 +76,7 @@ test('deletion expires open checkouts, revokes sessions and de-identifies retain
     assert.notEqual(db.prepare('SELECT email FROM users WHERE id=?').get(userId).email, email);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM checkout_sessions WHERE user_id=?').get(userId).n, 2);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM wallet_credits WHERE user_id=?').get(userId).n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM wallet_debit_details').get().n, 0);
     assert.equal(db.prepare('SELECT reason FROM moderation_actions WHERE user_id=?').get(userId).reason, '[redacted after account deletion]');
     assert.deepEqual({ ...db.prepare('SELECT subject_name,description FROM moderation_reports WHERE reporter_id=?').get(userId) }, { subject_name: null, description: '[redacted after account deletion]' });
   } finally { db.close(); }

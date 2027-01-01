@@ -40,10 +40,15 @@ test('account sessions, sync authorization and verified idempotent purchases', a
   assert.deepEqual(bobPasses.data.passes, { full: 1, area: 1, active: [] });
   const rider = await api('/api/register', { method: 'POST', body: { email: 'rider@example.com', password: 'long password' } });
   const riderId = accounts.userIdFromRequest({ headers: { cookie: rider.cookie } });
-  assert.equal(accounts.debitTickets(riderId, 5), 95);
-  assert.equal(accounts.debitTickets(riderId, 96), null);
-  assert.equal((await api('/api/me', { cookie: rider.cookie })).data.ticketBalance, 95);
-  assert.throws(() => accounts.debitTickets(riderId, 0), /positive whole number/);
+  const riderSession = accounts.sessionFromRequest({ headers: { cookie: rider.cookie } });
+  assert.throws(() => accounts.debitTickets(riderId, null, 'wheel'), /session required/i);
+  assert.throws(() => accounts.debitTickets(riderId, riderSession, 'unknown'), /invalid ride/i);
+  for (let remaining = 95; remaining >= 0; remaining -= 5)
+    assert.equal(accounts.debitTickets(riderId, riderSession, 'wheel'), remaining);
+  assert.equal(accounts.debitTickets(riderId, riderSession, 'wheel'), null);
+  const riderAccount = (await api('/api/me', { cookie: rider.cookie })).data;
+  assert.equal(riderAccount.ticketBalance, 0);
+  assert.equal(riderAccount.purchases.filter(p => p.operation === 'ride' && p.subject === 'wheel').length, 20);
   assert.equal((await api('/api/passes/purchase', { method: 'POST', cookie: bob.cookie, body: { email: 'bob@example.com', kind: 'full', currency: 'tokens' } })).status, 400);
   assert.equal((await api('/api/passes/travel', { method: 'POST', cookie: bob.cookie, body: { email: 'bob@example.com', area: 'beachside' } })).data.pass.kind, 'area');
   assert.equal((await api('/api/passes/travel', { method: 'POST', cookie: bob.cookie, body: { email: 'bob@example.com', area: 'downtown' } })).data.pass.kind, 'full');
@@ -82,6 +87,10 @@ test('account sessions, sync authorization and verified idempotent purchases', a
   assert.equal((await webhook(paid)).status, 200);
   assert.equal((await webhook(paid)).status, 200);
   assert.equal((await webhook({ ...paid, id: 'evt_paid_again' })).status, 200);
+  const checkoutHistory = (await api('/api/me', { cookie: alice.cookie })).data.purchases.filter(p => p.operation === 'checkout');
+  assert.equal(checkoutHistory.length, 1);
+  assert.equal(checkoutHistory[0].paidCents, 500);
+  assert.equal((await api('/api/me', { cookie: bob.cookie })).data.purchases.length, 0);
   assert.equal((await api('/api/me', { cookie: alice.cookie })).data.balance, 300);
   assert.equal((await api('/api/me', { cookie: bob.cookie })).data.balance, 100);
   await api('/api/checkout', { method: 'POST', cookie: alice.cookie, body: { email: 'alice@example.com' } });
@@ -149,6 +158,8 @@ test('account sessions, sync authorization and verified idempotent purchases', a
   assert.equal(exchange.status, 200);
   assert.equal(exchange.data.balance, 300);
   assert.equal(exchange.data.ticketBalance, totalTickets + 82);
+  assert.ok(exchange.data.purchases.some(p => p.operation === 'exchange' && p.amount === 40));
+  assert.ok(exchange.data.purchases.some(p => p.operation === 'pass' && p.subject === 'area:winter-wonderland'));
   assert.equal((await api('/api/logout', { method: 'POST', cookie: alice.cookie })).status, 200);
   assert.equal((await api('/api/me', { cookie: alice.cookie })).status, 401);
   const login = await api('/api/login', { method: 'POST', body: { email: 'alice@example.com', password: 'long password' } });

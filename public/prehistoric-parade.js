@@ -1,17 +1,28 @@
 import * as THREE from 'three';
 import { PREHISTORIC_PARADE } from './activities.js';
-import { addModelParts } from './model-parts.js';
+import { addInstancedModelParts, addModelParts } from './model-parts.js';
 import { PARK_BRAND, PARK_GLOW_BLUE } from './park-brand.js';
 import { nonSlipMaterial } from './ride-surfaces.js';
+import { PARADE_CYCLE_SECONDS, PARADE_RAMP_SECONDS } from './parade-motion.js';
 
 const material = color => new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
-const foliageMaterials = ['#715333', '#4b873a', '#285c32'].map(material);
-const logMaterials = ['#65432d', '#a88557'].map(material);
+const foliageMaterials = ['#715333', '#4b873a', '#285c32', '#75a951', '#9c7851'].map(material);
+const islandMaterials = ['#786f5c', '#59783f', '#dfd2ae'].map(material);
 const dinosaurPalettes = [
-  ['#668850', '#a5b579', '#b9945d', '#242b20'],
-  ['#787f68', '#b3ad86', '#e3d3a6', '#242b20'],
-  ['#6c8c79', '#a3b8a1', '#e2d4b0', '#242b20']
+  ['#668850', '#a5b579', '#b9945d', '#242b20', '#57764a', '#b18742'],
+  ['#787f68', '#b3ad86', '#e3d3a6', '#242b20', '#68745e', '#b18742'],
+  ['#6c8c79', '#a3b8a1', '#e2d4b0', '#242b20', '#5c7c69', '#b18742']
 ].map(colors => colors.map(material));
+const plateGeometry = new THREE.OctahedronGeometry(1);
+const hornGeometry = new THREE.ConeGeometry(1, 2, 8).rotateX(Math.PI / 2);
+
+function addDinosaurDetails(model, parts, palette) {
+  if (!parts) return;
+  for (const [group, name, geometry] of [[0, 'paradeSkin', undefined], [1, 'paradePlates', plateGeometry], [2, 'paradeHorns', hornGeometry]]) {
+    const own = parts.filter(part => part[0] === group);
+    if (own.length) addInstancedModelParts(model, own, palette, name, geometry);
+  }
+}
 const fallbackAnimal = [
   [0, 0, 0, -0.2, 0, 0.8, 0.6, 1.2, 0],
   [0, 0, 0, -0.1, 1.2, 0.45, 0.4, 0.6, 0],
@@ -34,7 +45,15 @@ const fallbackTent = [
   }).flat(),
   [3, 1, 0, 13.9, 0, 0.45, 0.45, 0.45, 0]
 ];
-const fallbackLog = [[0, 0, 0, -0.5, 0, 0.75, 0.55, 1.15, 0], [0, 1, 0, 0, 0, 0.63, 0.1, 0.9, 0]];
+const fallbackSeats = Array.from({ length: PREHISTORIC_PARADE.seats }, (_, i) => {
+  const angle = i * Math.PI * 2 / PREHISTORIC_PARADE.seats;
+  return [0, i % 3, Math.cos(angle) * PREHISTORIC_PARADE.seatRadius, 0.8744, Math.sin(angle) * PREHISTORIC_PARADE.seatRadius, 0.8, 0.42, 0.55, -angle];
+});
+const fallbackSupports = [
+  [0, 0, 0, 2.675, 0.63, 0.075, 6.65, 0.075, 0],
+  [1, 0, -PREHISTORIC_PARADE.seatRadius, 6, 0, 0.075, 1, 1, 0],
+  [2, 0, 0, 0.22, 0, 0.7, 0.12, 0.65, 0]
+];
 
 const EAVE_HEIGHT = 7.5, PANELS = 12;
 
@@ -77,10 +96,10 @@ export function createPrehistoricParade(scene, details, playCall = () => {}, pla
   carousel.position.set(PREHISTORIC_PARADE.x, 0.2, PREHISTORIC_PARADE.z);
   scene.add(carousel);
   const { tent, glow: tentGlow } = createTent(carousel, details?.paradeTent ?? fallbackTent);
-  const platform = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 10.5, 0.4, 64), material('#5e4d35'));
+  const platform = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 10.5, 0.4, 64), material('#3e8b37'));
   platform.name = 'paradePlatform';
   carousel.add(platform);
-  const ground = new THREE.Mesh(new THREE.CylinderGeometry(10.1, 10.1, 0.04, 64), nonSlipMaterial('#637a3f'));
+  const ground = new THREE.Mesh(new THREE.CylinderGeometry(10.1, 10.1, 0.04, 64), nonSlipMaterial('#3e8b37'));
   ground.name = 'paradeNonSlipDeck';
   ground.position.y = 0.22;
   carousel.add(ground);
@@ -114,26 +133,53 @@ export function createPrehistoricParade(scene, details, playCall = () => {}, pla
     plant.position.set(x, 0.25, z);
     plant.rotation.y = Math.atan2(z, x);
     addModelParts(plant, details?.paradeFoliage ?? fallbackFoliage, foliageMaterials, 'paradeFoliage');
+    if (details?.paradeFoliageDetail) addInstancedModelParts(plant, details.paradeFoliageDetail, foliageMaterials, 'paradeFoliageDetail');
     carousel.add(plant);
   }
+  if (details?.paradeIslandDetail) addInstancedModelParts(carousel, details.paradeIslandDetail, islandMaterials, 'paradeIslandDetail');
   const centerpiece = new THREE.Group();
   centerpiece.position.y = 3;
   centerpiece.scale.setScalar(1.9);
-  addModelParts(centerpiece, details?.sauropod ?? fallbackAnimal, dinosaurPalettes[2], 'toweringSauropod');
+  const centerpieceModel = addModelParts(centerpiece, details?.sauropod ?? fallbackAnimal, dinosaurPalettes[2], 'toweringSauropod');
+  addDinosaurDetails(centerpieceModel, details?.sauropodDetail, dinosaurPalettes[2]);
   carousel.add(centerpiece);
   const seats = [], restraints = [];
   const species = ['stegosaurus', 'triceratops', 'sauropod'];
-  for (let i = 0; i < 8; i++) {
-    const a = i * Math.PI * 2 / 8;
-    const seat = new THREE.Group(), log = i >= 6;
-    seat.name = log ? 'paradeLogSeat' : `paradeSeat:${species[i % 3]}`;
-    seat.position.set(Math.cos(a) * PREHISTORIC_PARADE.seatRadius, log ? 1.25 : 1.6, Math.sin(a) * PREHISTORIC_PARADE.seatRadius);
-    seat.rotation.y = -a;
-    if (log) addModelParts(seat, details?.paradeLog ?? fallbackLog, logMaterials, 'fallenLogBench');
-    else addModelParts(seat, details?.[species[i % 3]] ?? fallbackAnimal, dinosaurPalettes[i % 3], species[i % 3]);
-    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.65), material(log ? '#a88557' : '#65432d'));
-    saddle.position.y = 0.22;
+  const metal = new THREE.MeshStandardMaterial({ color: '#b8c2c7', metalness: 0.7, roughness: 0.3 });
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.2, 16), metal);
+  hub.name = 'paradeArmHub';
+  hub.position.y = 6.875;
+  carousel.add(hub);
+  const [polePart, armPart, saddlePart] = details?.paradeSupports ?? fallbackSupports;
+  for (const [, animal, x, y, z, sx, sy, sz, rotation] of details?.paradeSeats ?? fallbackSeats) {
+    const seat = new THREE.Group();
+    seat.name = `paradeSeat:${species[animal]}`;
+    seat.position.set(x, y, z);
+    seat.rotation.y = rotation;
+    seat.userData.baseY = y;
+    const model = addModelParts(seat, details?.[species[animal]] ?? fallbackAnimal, dinosaurPalettes[animal], species[animal]);
+    addDinosaurDetails(model, details?.[`${species[animal]}Detail`], dinosaurPalettes[animal]);
+    model.scale.set(sx, sy, sz);
+    model.position.y = 0.24;
+    const [, , saddleX, saddleY, saddleZ, saddleWidth, saddleHeight, saddleDepth] = saddlePart;
+    const saddle = new THREE.Mesh(new THREE.BoxGeometry(saddleWidth, saddleHeight, saddleDepth), material('#65432d'));
+    saddle.name = 'paradeSaddle';
+    saddle.position.set(saddleX, saddleY, saddleZ);
     seat.add(saddle);
+    const [, , px, py, pz, poleRadius, poleHeight] = polePart;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(poleRadius, poleRadius, poleHeight, 10), metal);
+    pole.name = 'paradeSeatPole';
+    pole.position.set(px, py, pz);
+    seat.add(pole);
+    const [, , ax, ay, az, armRadius] = armPart;
+    const start = new THREE.Vector3(px, py + poleHeight / 2, pz);
+    const end = new THREE.Vector3(ax, ay, az);
+    const direction = end.clone().sub(start);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(armRadius, armRadius, direction.length(), 10), metal);
+    arm.name = 'paradeSeatArm';
+    arm.position.copy(start).add(end).multiplyScalar(0.5);
+    arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+    seat.add(arm);
     const restraint = new THREE.Group();
     restraint.position.set(0, 0.52, 0.12);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.1, 0.1), material('#d8dce2'));
@@ -160,18 +206,15 @@ export function createPrehistoricParade(scene, details, playCall = () => {}, pla
     carousel.add(patch);
     dapples.push(patch);
   }
-  let nextCall = 0, nextRustle = 0, lastTime = null, lastAngle = carousel.rotation.y, bobAmount = 0;
+  let nextCall = 0, nextRustle = 0;
   return {
     carousel, tent, seats, restraints,
-    update(time, listener, running, daylight, reduceMotion = false) {
-      const dt = lastTime === null ? 0 : Math.min(0.1, Math.max(0, time - lastTime));
-      const speed = dt > 0 ? Math.abs(Math.atan2(Math.sin(carousel.rotation.y - lastAngle), Math.cos(carousel.rotation.y - lastAngle))) / dt : 0;
-      lastTime = time; lastAngle = carousel.rotation.y;
-      // The gallop fades in and out with the platform's speed, so it never snaps at start or stop.
-      bobAmount += (Math.min(1, speed / 0.5) - bobAmount) * (1 - Math.exp(-3 * dt));
-      seats.slice(0, 6).forEach((seat, i) => {
-        const phase = carousel.rotation.y * 2 + i * 1.3;
-        seat.position.y = 1.6 + (reduceMotion ? 0 : Math.sin(phase) * 0.22 * bobAmount);
+    update(time, listener, running, daylight, reduceMotion = false, elapsed = 0) {
+      const ramp = Math.max(0, Math.min(1, elapsed / PARADE_RAMP_SECONDS, (PARADE_CYCLE_SECONDS - elapsed) / PARADE_RAMP_SECONDS));
+      const envelope = ramp * ramp * (3 - 2 * ramp);
+      seats.forEach((seat, i) => {
+        const phase = carousel.rotation.y * 2 + i * Math.PI * 2 / seats.length;
+        seat.position.y = seat.userData.baseY + (reduceMotion ? 0 : Math.sin(phase) * 0.2286 * envelope);
       });
       glow.emissiveIntensity = 1.1 + (1 - Math.min(1, Math.max(0, daylight))) * 0.9;
       tentGlow.emissiveIntensity = glow.emissiveIntensity;

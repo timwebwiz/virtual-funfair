@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WEB_SLINGER } from './activities.js';
 import { addModelParts } from './model-parts.js';
 import { nonSlipMaterial } from './ride-surfaces.js';
+import { createElevatedSurround, DECK_HEIGHT, elevatedMotion } from './elevated-platform.js';
 
 const TAU = Math.PI * 2;
 const fallback = {
@@ -24,11 +25,11 @@ export function webSlingerMotion(elapsed, cycle = 1, samples = null) {
   const seed = cycle * 1.31;
   return {
     speed,
-    angle: TAU * 6 * travel,
+    angle: TAU * 12 * travel,
     lifts: Array.from({ length: WEB_SLINGER.cars }, (_, i) =>
-      speed * 0.18 * Math.sin(TAU * 3 * u + i * Math.PI / 2 + seed)),
+      speed * 0.18 * Math.sin(TAU * 6 * u + i * Math.PI / 2 + seed)),
     spins: Array.from({ length: WEB_SLINGER.cars }, (_, i) =>
-      2 * (TAU * (2 + i % 3) * travel + speed * 0.75 * Math.sin(TAU * (2 + i % 3) * u + seed + i)))
+      4 * (TAU * (2 + i % 3) * travel + speed * 0.75 * Math.sin(TAU * (2 + i % 3) * u + seed + i)))
   };
 }
 
@@ -37,13 +38,22 @@ export function createWebSlinger(scene, details = null) {
   root.name = 'theWebSlinger';
   root.position.set(WEB_SLINGER.x, 0, WEB_SLINGER.z);
   scene.add(root);
+  const followDeck = createElevatedSurround(root, WEB_SLINGER.radius, 'webSlinger', {
+    panels: ['#6b1832', '#171717'], trim: '#d6aa39', rail: '#d6aa39'
+  }, details?.elevatedSurround);
+  const tilt = new THREE.Group();
+  tilt.position.y = DECK_HEIGHT;
+  root.add(tilt);
+  const moving = new THREE.Group();
+  moving.position.y = -0.3;
+  tilt.add(moving);
   const dark = material('#252033'), purple = material('#643a78');
   const glow = new THREE.MeshStandardMaterial({ color: '#b465e8', emissive: '#ad4de2', emissiveIntensity: 1 });
   const palette = [dark, purple, glow];
-  const deck = new THREE.Mesh(new THREE.CylinderGeometry(WEB_SLINGER.radius, WEB_SLINGER.radius, 0.3, 64), nonSlipMaterial('#414252'));
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(WEB_SLINGER.radius, WEB_SLINGER.radius, 0.3, 64), nonSlipMaterial('#c4c6c8'));
   deck.position.y = 0.15;
   deck.name = 'webSlingerNonSlipDeck';
-  root.add(deck);
+  moving.add(deck);
 
   const silk = new THREE.LineBasicMaterial({ color: '#c4c5e1', transparent: true, opacity: 0.7 });
   const points = [];
@@ -54,11 +64,11 @@ export function createWebSlinger(scene, details = null) {
   }
   const web = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3)), silk);
   web.name = 'webSlingerSilk';
-  root.add(web);
+  moving.add(web);
 
   const rotor = new THREE.Group();
   rotor.position.y = 2.2;
-  root.add(rotor);
+  moving.add(rotor);
   addModelParts(rotor, details?.spiderBody ?? fallback.spiderBody, palette, 'webSlingerSpiderBody');
   const arms = [], levels = [], cars = [], seats = [], restraints = [];
   for (let i = 0; i < WEB_SLINGER.cars; i++) {
@@ -105,7 +115,7 @@ export function createWebSlinger(scene, details = null) {
     const spider = new THREE.Group();
     spider.name = 'webSlingerAnimatronic';
     spider.position.set(Math.cos(a) * 8.6, 0.32, Math.sin(a) * 8.6);
-    root.add(spider);
+    moving.add(spider);
     addModelParts(spider, details?.spiderAnimatronic ?? fallback.spiderAnimatronic, [dark, glow], 'webSlingerSmallSpider');
     spiders.push(spider);
   }
@@ -124,7 +134,7 @@ export function createWebSlinger(scene, details = null) {
       limb.rotation.y = side * leg * 0.4;
       shadow.add(limb);
     }
-    root.add(shadow);
+    moving.add(shadow);
     shadows.push(shadow);
   }
   const lamps = [-1, 1].map(side => {
@@ -135,6 +145,10 @@ export function createWebSlinger(scene, details = null) {
   });
   const update = (elapsed, cycle) => {
     const motion = webSlingerMotion(elapsed, cycle, details?.spiderMotion);
+    const deckMotion = elevatedMotion(elapsed, WEB_SLINGER.cycleSeconds, details?.elevatedMotion);
+    tilt.position.y = DECK_HEIGHT + deckMotion.lift;
+    tilt.rotation.set(deckMotion.pitch, deckMotion.yaw, deckMotion.roll);
+    followDeck(tilt);
     rotor.rotation.y = motion.angle;
     arms.forEach((arm, i) => {
       arm.rotation.z = motion.lifts[i];
@@ -160,5 +174,5 @@ export function createWebSlinger(scene, details = null) {
   };
   update(0, 1);
   updateTheme(0, { x: Infinity, z: Infinity }, 1, false);
-  return { root, rotor, arms, cars, seats, restraints, spiders, shadows, lamps, update, updateTheme };
+  return { root, tilt, rotor, arms, cars, seats, restraints, spiders, shadows, lamps, update, updateTheme };
 }

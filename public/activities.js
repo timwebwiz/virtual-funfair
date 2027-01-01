@@ -12,6 +12,15 @@ export const PREHISTORIC_PARADE = Object.freeze({ x: 24, z: -29, radius: 10.5, h
 export const BUMBLEBEE = Object.freeze({ x: 42, z: 0, radius: 9.5, halfWidth: 11, entranceZ: 13, cars: 3, seatsPerCar: 8, cycleSeconds: 48 });
 export const WEB_SLINGER = Object.freeze({ x: -37, z: -20, radius: 9.5, halfWidth: 11, entranceZ: -7, cars: 8, seatsPerCar: 2, cycleSeconds: 56 });
 export const TEA_PARTY = Object.freeze({ x: 25, z: -56, radius: 7.5, halfWidth: 8.5, entranceZ: -45.5, cars: 4, seatsPerCar: 4, cycleSeconds: 50 });
+export const elevatedBoardingHeight = (x, z) => {
+  for (const ride of [BUMBLEBEE, WEB_SLINGER, TEA_PARTY]) {
+    const distance = z - ride.z - ride.radius;
+    if (Math.abs(x - ride.x) <= 1.5 && distance >= 0 && distance < 3.6) {
+      return 0.9144 - Math.min(5, Math.floor(distance / 0.6)) * 0.1524;
+    }
+  }
+  return 0;
+};
 export const withinPrehistoricParade = (x, z) => Math.hypot(x - PREHISTORIC_PARADE.x, z - PREHISTORIC_PARADE.z) <= PREHISTORIC_PARADE.radius;
 export const withinBumblebee = (x, z) => Math.hypot(x - BUMBLEBEE.x, z - BUMBLEBEE.z) <= BUMBLEBEE.radius;
 export const withinWebSlinger = (x, z) => Math.hypot(x - WEB_SLINGER.x, z - WEB_SLINGER.z) <= WEB_SLINGER.radius;
@@ -32,7 +41,7 @@ export const RIDE_CAPACITY = Object.freeze({ wheel: 12, carousel: PREHISTORIC_PA
 export const RIDE_APPROACHES = Object.entries({ wheel: 3, carousel: 2, bumblebee: 2, webSlinger: 2, teaParty: 2 }).map(([ride, depth]) => ({
   ride, x: RIDES[ride].x, z: RIDES[ride].z, depth, width: 3.6, rampDepth: 0.55
 }));
-export const onRideApproach = (x, z) => RIDE_APPROACHES.some(approach =>
+export const onRideApproach = (x, z) => elevatedBoardingHeight(x, z) > 0 || RIDE_APPROACHES.some(approach =>
   Math.abs(x - approach.x) <= approach.width / 2 &&
   z >= approach.z - approach.depth - approach.rampDepth && z <= approach.z + 0.25
 );
@@ -61,6 +70,17 @@ export const inRidePerimeter = position => RIDE_PERIMETERS.some(p =>
 );
 export const nearRideEntrance = (position, range = 3) =>
   Object.values(RIDES).some(ride => Math.hypot(position.x - ride.x, position.z - ride.z) <= range);
+export const paradeGateClosed = phase => ['checking', 'running', 'inspection'].includes(phase);
+// The parade fence can only be crossed at its front gate: exit is always free, entry needs an open gate.
+export function paradeFenceBlocks(from, to, phase) {
+  const { x, z, halfWidth } = PREHISTORIC_PARADE;
+  const inside = point => Math.abs(point.x - x) <= halfWidth && Math.abs(point.z - z) <= halfWidth;
+  const entering = inside(to);
+  if (inside(from) === entering) return false;
+  const outside = entering ? from : to;
+  const throughGate = outside.z > z + halfWidth && Math.abs(from.x - x) < 2 && Math.abs(to.x - x) < 2;
+  return !throughGate || (entering && paradeGateClosed(phase));
+}
 export const LADDER = { x: 20, z: 33, height: 4, range: 2 };
 export const nearLadder = position => Math.hypot(position.x - LADDER.x, position.z - LADDER.z) <= LADDER.range;
 export const ACTIVITIES = ['sit', 'lie', 'sleep', 'kneel', 'crawl', 'climb', 'eat', 'drink', 'restroom', 'game', 'sport', 'ride'];

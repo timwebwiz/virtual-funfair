@@ -24,12 +24,12 @@ function buildModels(runtime, script, kinds, validGroup, validColor, { maxGroup 
 
 export const buildWildlifeModels = (runtime, script) => buildModels(runtime, script, [0, 1, 2], (kind, group) => kind === 2 || group === 0, (_, color) => color >= 0 && color <= 5);
 export const buildParkDetails = (runtime, script) => {
-  const [grass, treeBase, water, avatar, wheel, carousel, mascotBody, mascotWing, entrance, foodTent, wheelCabin, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, paradeFoliage, paradeLog, paradePlatform, paradeTent, beeCar, beeFlower, spiderBody, spiderArm, spiderCar, spiderAnimatronic, spiderMotion, beeMotion, teaProfile, teaDecoration, teaCat, teaHatter, teaAlice, teaPot, walkwayCurve, pineBase, shrubBase, flower, treeLayer, pineLayer, shrubLayer, wheelSupports, paradeSeats, paradeSupports, stegosaurusDetail, triceratopsDetail, sauropodDetail, paradeFoliageDetail, paradeIslandDetail] = buildModels(
+  const [grass, treeBase, water, avatar, wheel, carousel, mascotBody, mascotWing, entrance, foodTent, wheelCabin, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, paradeFoliage, paradeLog, paradePlatform, paradeTent, beeCar, beeFlower, spiderBody, spiderArm, spiderCar, spiderAnimatronic, spiderMotion, beeMotion, teaProfile, teaDecoration, teaCat, teaHatter, teaAlice, teaPot, walkwayCurve, pineBase, shrubBase, flower, treeLayer, pineLayer, shrubLayer, wheelSupports, paradeSeats, paradeSupports, stegosaurusDetail, triceratopsDetail, sauropodDetail, paradeFoliageDetail, paradeIslandDetail, elevatedSurround, elevatedMotion, paradeFence] = buildModels(
     runtime,
     script,
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48],
-    (kind, group) => kind === 9 ? group <= 5 : kind === 19 ? group >= 1 && group <= 4 : kind === 10 ? group <= 1 : kind === 11 ? group <= 3 : kind === 41 || (kind >= 43 && kind <= 46) ? group <= 2 : group === 0,
-    (kind, color) => color >= 0 && color <= [2, 3, 1, 1, 1, 1, 1, 1, 2, 8, 3, 4, 5, 3, 3, 3, 2, 1, 1, 3, 2, 2, 2, 2, 1, 1, 0, 0, 0, 1, 2, 3, 3, 1, 0, 3, 3, 2, 3, 3, 3, 2, 2, 0, 5, 5, 5, 4, 2][kind],
+    Array.from({ length: 52 }, (_, i) => i),
+    (kind, group) => kind === 9 ? group <= 5 : kind === 19 ? group >= 1 && group <= 4 : kind === 10 || kind === 49 ? group <= 1 : kind === 11 || kind === 51 ? group <= 3 : kind === 41 || (kind >= 43 && kind <= 46) ? group <= 2 : group === 0,
+    (kind, color) => color >= 0 && color <= [2, 3, 1, 1, 1, 1, 1, 1, 2, 8, 3, 4, 5, 3, 3, 3, 2, 1, 1, 3, 2, 2, 2, 2, 1, 1, 0, 0, 0, 1, 2, 3, 3, 1, 0, 3, 3, 2, 3, 3, 3, 2, 2, 0, 5, 5, 5, 4, 2, 1, 0, 3][kind],
     { maxGroup: 5, maxScale: 10, maxCoordinate: 14 }
   );
   const cabinMotion = buildModels(
@@ -59,7 +59,17 @@ export const buildParkDetails = (runtime, script) => {
     Math.abs(part[2] - i / 32) > 0.00001 || Math.abs(part[3] - Math.cos(i * Math.PI / 64)) > 0.00001 ||
     Math.abs(part[4] - Math.sin(i * Math.PI / 64)) > 0.00001)) throw new Error('AngelScript returned an invalid walkway curve');
   if (paradeSeats.length !== 16 || paradeSupports.length !== 3 || paradeSupports.some((part, i) => part[0] !== i)) throw new Error('AngelScript returned invalid carousel seating');
-  return { grass, tree: [...treeBase, ...treeLayer], pine: [...pineBase, ...pineLayer], shrub: [...shrubBase, ...shrubLayer], flower, water, avatar, wheel, wheelSupports, carousel, mascot: { body: mascotBody, wing: mascotWing }, entrance, foodTent, wheelCabin, cabinMotion, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, stegosaurusDetail, triceratopsDetail, sauropodDetail, paradeFoliage, paradeFoliageDetail, paradeIslandDetail, paradeLog, paradePlatform, paradeTent, paradeSeats, paradeSupports, beeCar, beeFlower, beeMotion, spiderBody, spiderArm, spiderCar, spiderAnimatronic, spiderMotion, teaProfile, teaDecoration, teaCat, teaHatter, teaAlice, teaPot, walkwayCurve };
+  if (elevatedSurround.length !== 30 || elevatedSurround.filter(part => part[0] === 0).length !== 24 ||
+      elevatedSurround.filter(part => part[0] === 1).length !== 6) throw new Error('AngelScript returned invalid elevated ride geometry');
+  if (paradeFence.length < 100 || [0, 1, 2, 3].some(group => !paradeFence.some(part => part[0] === group))) {
+    throw new Error('AngelScript returned an invalid carousel safety fence');
+  }
+  if (elevatedMotion.length !== 101 || elevatedMotion.some((part, i) =>
+    Math.abs(part[2] - i / 100) > 0.0001 || part[3] < 0 || part[3] > 2.2 ||
+    Math.abs(part[4]) > 0.161 || Math.abs(part[5] - 1) > 0.121 || Math.abs(part[8]) > 0.141)) {
+    throw new Error('AngelScript returned invalid elevated ride motion');
+  }
+  return { grass, tree: [...treeBase, ...treeLayer], pine: [...pineBase, ...pineLayer], shrub: [...shrubBase, ...shrubLayer], flower, water, avatar, wheel, wheelSupports, carousel, mascot: { body: mascotBody, wing: mascotWing }, entrance, foodTent, wheelCabin, cabinMotion, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, stegosaurusDetail, triceratopsDetail, sauropodDetail, paradeFoliage, paradeFoliageDetail, paradeIslandDetail, paradeLog, paradePlatform, paradeTent, paradeSeats, paradeSupports, beeCar, beeFlower, beeMotion, spiderBody, spiderArm, spiderCar, spiderAnimatronic, spiderMotion, teaProfile, teaDecoration, teaCat, teaHatter, teaAlice, teaPot, walkwayCurve, elevatedSurround, elevatedMotion, paradeFence };
 };
 
 export async function loadWildlifeModels() {

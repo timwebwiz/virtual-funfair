@@ -79,10 +79,10 @@ export const maintMethods = {
       const riders = [...this.players.values()].filter(p => p.ride === 'teaParty' && Math.floor(p.rideSeat / TEA_PARTY.seatsPerCar) === i);
       const input = tea.state === 'ok' && tea.phase === 'running' && riders.length
         ? riders.reduce((sum, p) => sum + (Date.now() - (p.teaSteerAt || 0) < 500 && !p.down ? p.teaSteer : 0), 0) / riders.length : 0;
-      const target = input * 1.4;
-      const step = Math.min(1, dt * 2);
+      const target = input * 2.8;
+      const step = Math.min(1, dt * 4);
       cup.speed += (target - cup.speed) * step;
-      const speedLimit = 1.4 * Math.min(1, Math.max(0, (tea.timer - dt) / 2));
+      const speedLimit = 2.8 * Math.min(1, Math.max(0, (tea.timer - dt) / 2));
       cup.speed = Math.max(-speedLimit, Math.min(speedLimit, cup.speed));
       if (tea.phase !== 'running' || tea.state !== 'ok') cup.speed = 0;
       cup.angle = (cup.angle + cup.speed * dt) % (Math.PI * 2);

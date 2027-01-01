@@ -34,7 +34,7 @@ test('AngelScript models and motion create a navigable, synchronized spider ride
   const end = webSlingerMotion(WEB_SLINGER.cycleSeconds, 1, details.spiderMotion);
   assert.equal(start.speed, 0);
   assert.equal(end.speed, 0);
-  assert.ok(Math.abs(end.angle - 12 * Math.PI) < 1e-8);
+  assert.ok(Math.abs(end.angle - 24 * Math.PI) < 1e-8);
   assert.ok(webSlingerMotion(28, 1, details.spiderMotion).speed > 0.99);
   assert.notDeepEqual(webSlingerMotion(15, 1, details.spiderMotion), webSlingerMotion(15, 2, details.spiderMotion));
   for (let elapsed = 0; elapsed <= WEB_SLINGER.cycleSeconds; elapsed += 0.5) {
@@ -64,15 +64,15 @@ test('AngelScript models and motion create a navigable, synchronized spider ride
   assert.equal(createWebSlinger(new THREE.Scene()).seats.length, RIDE_CAPACITY.webSlinger);
 });
 
-test('hub and car angular displacements are doubled throughout the same cycle', () => {
+test('hub and car angular displacements run at the faster rates throughout the same cycle', () => {
   for (const elapsed of [5, 14, 28, 42, WEB_SLINGER.cycleSeconds]) {
     const u = elapsed / WEB_SLINGER.cycleSeconds, travel = u ** 3 * (10 + u * (-15 + 6 * u));
     const speed = 16 * u ** 2 * (1 - u) ** 2, motion = webSlingerMotion(elapsed, 2);
-    assert.ok(Math.abs(motion.angle - 2 * Math.PI * 6 * travel) < 1e-10);
+    assert.ok(Math.abs(motion.angle - 2 * Math.PI * 12 * travel) < 1e-10);
     motion.spins.forEach((spin, i) => {
       const previous = 2 * Math.PI * (2 + i % 3) * travel +
         speed * 0.75 * Math.sin(2 * Math.PI * (2 + i % 3) * u + 2 * 1.31 + i);
-      assert.ok(Math.abs(spin - 2 * previous) < 1e-10);
+      assert.ok(Math.abs(spin - 4 * previous) < 1e-10);
     });
   }
 });

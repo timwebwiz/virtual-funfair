@@ -63,7 +63,7 @@ test('bumblebee cars and spring flowers use AngelScript and provide separated se
     const after = bumblebeeMotion(time + h, 1, details.beeMotion);
     assert.ok(Math.abs((at.angle - before.angle) / h - (after.angle - at.angle) / h) < 0.001);
     assert.ok(Math.abs((at.radius - before.radius) / h - (after.radius - at.radius) / h) < 0.001);
-    assert.ok(Math.abs(at.angle - bumblebeeMotion(time, 1).angle) < 0.00002);
+    assert.ok(Math.abs(at.angle - bumblebeeMotion(time, 1).angle) < 0.00004);
   }
 });
 
@@ -93,7 +93,7 @@ test('cycle starts and ends at rest, moves outward and varies independently', ()
   assert.equal(start.radius, 3.7);
   assert.ok(middle.radius > start.radius + 2);
   assert.ok(Math.abs(end.radius - start.radius) < 1e-10);
-  assert.ok(Math.abs(end.angle - 6 * Math.PI) < 1e-10);
+  assert.ok(Math.abs(end.angle - 12 * Math.PI) < 1e-10);
   assert.ok(middle.spins[0] !== middle.spins[1]);
   assert.notDeepEqual(bumblebeeMotion(12, 1), bumblebeeMotion(12, 2));
   assert.ok(bumblebeeMotion(0.01).speed < 0.00001);

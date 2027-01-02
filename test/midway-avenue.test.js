@@ -456,22 +456,16 @@ test('Midway food tents render AngelScript models with staff, seating, lights, a
         }
       });
     }
-    const names = [], staff = [];
-    scene.traverse(object => {
-      names.push(object.name);
-      if (object.userData.role === 'food-vendor-attendant') staff.push(object);
-    });
+    const names = [];
+    scene.traverse(object => names.push(object.name));
     assert.equal(scene.children.filter(object => object.name.startsWith('midwayFoodTent:')).length, 3);
     assert.equal(scene.getObjectsByProperty('name', 'midwayFoodTentCanopyPanel').length, 24);
     const canopyNormal = scene.getObjectByName('midwayFoodTentCanopyPanel').geometry.getAttribute('normal');
     assert.ok(canopyNormal.getY(0) > 0, 'AngelScript tent panels face upward for lighting');
     assert.equal(scene.getObjectsByProperty('name', 'midwayFoodTentStringLight').length, 24);
     assert.equal(names.filter(name => name.startsWith('midwayFoodPicnicTable:')).length, 6);
-    assert.equal(staff.length, 3);
-    assert.ok(staff.every(attendant => attendant.userData.monitorsDiningArea));
     assert.equal(names.filter(name => name.startsWith('midwayFoodTieDownBarricade:')).length, 12);
     assert.ok(scene.getObjectsByProperty('name', 'midwayFoodTentStall:Sweet Treats').length);
-    assert.ok(scene.getObjectsByProperty('name', 'midwayFoodTentAttendant:Sweet Treats').length);
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;

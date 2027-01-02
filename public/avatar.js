@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createHair, updateHair } from './hair.js';
 import { addModelParts } from './model-parts.js';
 import { FACIAL_HAIR_OPTIONS } from './facial-hair-options.js';
-import { addFittedShirt } from './shop-models.js';
+import { addFittedShirt, addStaffUniform, getShopModels } from './shop-models.js';
 
 export const OPTIONS = {
   hairStyle: ['short', 'long', 'bun', 'mohawk', 'ponytail', 'curly', 'bald'],
@@ -75,6 +75,8 @@ function makeEyelid(material, upper, eyeSize, openness) {
 // Height scales the whole stylized body; build widens or narrows it.
 export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
   const a = { ...defaultAvatar(), ...input };
+  // Without the AngelScript models, staff keep the plain gold shirt and cap from their look.
+  const staff = a.uniform === 'staff' && !!getShopModels();
   if (a.hat && a.hat[0] === '#') { a.accent = a.hat; a.hat = 'hardhat'; } // NPC work helmets
   const h = clamp(a.height, ...HEIGHT_RANGE) / 175, b = clamp(a.build, ...BUILD_RANGE);
   const headSize = clamp(a.headSize, ...PROPORTION_RANGE), shoulders = clamp(a.shoulders, ...PROPORTION_RANGE), hips = clamp(a.hips, ...PROPORTION_RANGE);
@@ -220,7 +222,7 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
   ]);
 
   // hats
-  if (a.hat === 'cap') { add(HI, new THREE.SphereGeometry(0.285, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), acc, 0, 1.77, 0); add(HI, new THREE.BoxGeometry(0.32, 0.03, 0.2), acc, 0, 1.78, 0.3); }
+  if (a.hat === 'cap' && !staff) { add(HI, new THREE.SphereGeometry(0.285, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), acc, 0, 1.77, 0); add(HI, new THREE.BoxGeometry(0.32, 0.03, 0.2), acc, 0, 1.78, 0.3); }
   else if (a.hat === 'beanie') add(HI, new THREE.SphereGeometry(0.3, 24, 12, 0, Math.PI * 2, 0, Math.PI / 1.7), acc, 0, 1.76, 0);
   else if (a.hat === 'tophat') { add(HI, new THREE.CylinderGeometry(0.28, 0.28, 0.03, 24), acc, 0, 1.93, 0); add(HI, new THREE.CylinderGeometry(0.17, 0.17, 0.32, 24), acc, 0, 2.09, 0); }
   else if (a.hat === 'hardhat') add(HI, new THREE.SphereGeometry(0.29, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), acc, 0, 1.76, 0);
@@ -259,7 +261,7 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
   H.name = 'headPivot'; body.name = 'body';
 
   // torso
-  add(body, new THREE.CapsuleGeometry(0.18, 0.12, 8, 16), shirt, 0, 0.88, 0);
+  add(body, new THREE.CapsuleGeometry(0.18, 0.12, 8, 16), staff ? pants : shirt, 0, 0.88, 0); // staff tuck their shirts in
   const torso = add(upper, new THREE.CapsuleGeometry(0.22, 0.31, 8, 16), shirt, 0, 1.2, 0);
   torso.name = 'torso'; torso.scale.x = shoulders;
   if (modelDetails) {
@@ -268,7 +270,7 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
     const metal = base.clone().lerp(new THREE.Color('#ffffff'), 0.7);
     const detail = addModelParts(upper, modelDetails, [mat(light), mat(metal, 0.3)], 'scriptedAvatarDetail');
     detail.scale.x = shoulders;
-    detail.visible = !a.souvenirShirt; // Shirt details would poke through a souvenir shirt.
+    detail.visible = !a.souvenirShirt && !staff; // Shirt details would poke through a fitted shirt.
   }
   if (a.vest) add(upper, new THREE.CylinderGeometry(0.235, 0.235, 0.3, 20, 1, true), new THREE.MeshStandardMaterial({ color: a.vest, side: THREE.DoubleSide, emissive: a.vest, emissiveIntensity: 0.25 }), 0, 1.15, 0);
   // A worn souvenir shirt replaces the top, so its hood must not poke through.
@@ -279,7 +281,7 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
   for (const s of [-1, 1]) {
     const arm = new THREE.Group(); arm.name = s < 0 ? 'armL' : 'armR'; arm.position.set(s * 0.28 * shoulders, 1.42, 0); upper.add(arm);
     // Centred on the pivot so the arm stays joined to the torso in every pose; a souvenir sleeve covers it otherwise.
-    if (!a.souvenirShirt) add(arm, new THREE.SphereGeometry(0.095, 16, 12), shirt, 0, 0, 0).name = 'shoulderJoint';
+    if (!a.souvenirShirt && !staff) add(arm, new THREE.SphereGeometry(0.095, 16, 12), shirt, 0, 0, 0).name = 'shoulderJoint';
     if (a.shirtStyle === 'short') {
       add(arm, new THREE.CapsuleGeometry(0.075, 0.08, 6, 12), shirt, 0, -0.1, 0);
       add(arm, new THREE.CapsuleGeometry(0.065, 0.07, 6, 12), skin, 0, -0.265, 0);
@@ -326,7 +328,15 @@ export function buildAvatar(input, eyeEnvironment = null, modelDetails = null) {
     const lower = a.pantsStyle === 'shorts' ? skin : pants;
     add(knee, new THREE.SphereGeometry(0.08, 12, 8), lower, 0, 0, 0);
     add(knee, new THREE.CapsuleGeometry(0.08, 0.16, 6, 12), lower, 0, -0.17, 0);
-    add(knee, new THREE.BoxGeometry(0.15, 0.08, 0.27), mat(a.shoes, 0.7), 0, -0.36, 0.05);
+    if (!staff) add(knee, new THREE.BoxGeometry(0.15, 0.08, 0.27), mat(a.shoes, 0.7), 0, -0.36, 0.05);
+  }
+  if (staff) {
+    addStaffUniform({
+      torso: upper,
+      arms: ['armL', 'armR'].map(name => upper.getObjectByName(name)),
+      head: HI,
+      knees: ['kneeL', 'kneeR'].map(name => body.getObjectByName(name))
+    }, { shoulders, hips });
   }
   return outer;
 }

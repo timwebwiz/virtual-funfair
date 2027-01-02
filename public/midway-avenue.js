@@ -198,10 +198,6 @@ function buildScriptedFoodTent(scene, tent, parts) {
           ? `midwayFoodTieDownBarricade:${tent.name}:${tieDownIndex}`
           : `midwayFoodTent${name[0].toUpperCase()}${name.slice(1)}:${tent.name}`;
       if (id === 1) category.userData.counterLength = 3.55;
-      if (id === 2) {
-        category.userData.role = 'food-vendor-attendant';
-        category.userData.monitorsDiningArea = true;
-      }
       if (id === 3) category.userData.accessibleCirculation = true;
       if (id === 4) category.userData.safetyBarrier = true;
       group.add(category);

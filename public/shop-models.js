@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import createRuntime from './angelscript-runtime.mjs';
 import { SHIRT_DESIGNS } from './shop-catalog.js';
+import { PARK_BRAND } from './park-brand.js';
 
 const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
 const SHIRT_COLORS = { black: ['#17171b', '#d8a928'], maroon: ['#7a1f35', '#d8a928'], gold: ['#d8a928', '#17171b'] };
@@ -20,7 +21,7 @@ export function createShopModels(runtime, script) {
       clamp(shoulders, 0.85, 1.15, 1), clamp(hips, 0.85, 1.15, 1),
       clamp(girth, 0.8, 1.3, 1), clamp(height, 130, 210, 175)
     ].map(value => value.toFixed(3));
-    const key = `${kind}:${kind ? '' : measures.join()}`;
+    const key = `${kind}:${kind === 0 || kind === 5 ? measures.join() : ''}`;
     if (cache.has(key)) return cache.get(key);
     const source = ['SHOULDERS', 'HIPS', 'BUILD', 'HEIGHT']
       .map((name, i) => `const float ${name} = ${measures[i]};\n`).join('') + script;
@@ -38,6 +39,14 @@ export function createShopModels(runtime, script) {
   };
   return {
     item: kind => build(kind),
+    staffUniform(measurements) {
+      const surfaces = new Map();
+      for (const [group, material, x, y, z, width, span, depth, angle] of build(5, measurements)) {
+        if (!surfaces.has(group)) surfaces.set(group, { anchor: Math.floor(group / 100), material, rings: [] });
+        surfaces.get(group).rings.push({ x, y, z, width, depth, from: angle - span, to: angle + span });
+      }
+      return [...surfaces.values()];
+    },
     fitShirt(measurements) {
       const parts = build(0, measurements);
       const rings = group => parts.filter(part => part[0] === group)
@@ -70,7 +79,7 @@ function loft(rings, from = -Math.PI, to = Math.PI, segments = 40) {
   rings.forEach(ring => {
     for (let i = 0; i <= segments; i++) {
       const angle = from + (to - from) * i / segments;
-      positions.push(Math.sin(angle) * ring.width, ring.y, Math.cos(angle) * ring.depth);
+      positions.push((ring.x || 0) + Math.sin(angle) * ring.width, ring.y, (ring.z || 0) + Math.cos(angle) * ring.depth);
       uvs.push(i / segments, (ring.y - low) / span);
     }
   });
@@ -137,6 +146,63 @@ export function addFittedShirt(upper, arms, measurements, design) {
   const map = printTexture(design === 'maroon' ? MASCOT : LOGO, 512, 440);
   if (map) add(upper, loft(fit.print, -0.55, 0.55, 14), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.8 }), 'souvenirShirtPrint');
   return fit;
+}
+
+const textTextures = new Map();
+function textTexture(lines, height) {
+  if (typeof document === 'undefined') return null;
+  const key = lines.join('\n');
+  if (textTextures.has(key)) return textTextures.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  const size = Math.floor(height / lines.length * 0.82);
+  context.fillStyle = PARK_BRAND.maroon;
+  context.font = `900 ${size}px system-ui, sans-serif`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  lines.forEach((line, i) => context.fillText(line, 256, (i + 0.5) * height / lines.length, 500));
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  textTextures.set(key, texture);
+  return texture;
+}
+
+export const STAFF_BACK_TEXT = 'Staff';
+export const STAFF_CAP_TEXT = ["Let's get this", 'party started'];
+
+// Dresses an avatar in the ride operator and game vendor uniform.
+export function addStaffUniform({ torso, arms, head, knees }, measurements) {
+  const surfaces = models.staffUniform(measurements);
+  const solid = (color, roughness = 0.85, metalness = 0) =>
+    new THREE.MeshStandardMaterial({ color, roughness, metalness, side: THREE.DoubleSide });
+  const print = (map, extra) => new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.8, visible: !!map, ...extra });
+  const materials = [
+    solid(PARK_BRAND.gold),
+    solid('#121012', 0.55),
+    solid('#c9ccd1', 0.3, 0.7),
+    print(printTexture(LOGO, 512, 128)),
+    print(textTexture([STAFF_BACK_TEXT], 188)),
+    print(textTexture(STAFF_CAP_TEXT, 150)),
+    solid('#08080a', 1),
+    solid('#5b5b60', 0.7),
+    solid('#c8963a')
+  ];
+  const names = [null, null, null, 'staffShirtLogo', 'staffShirtLettering', 'staffCapSlogan'];
+  const surfaceNames = { 1: ['staffShirt', 'staffBelt'], 2: ['staffShirtSleeve'], 3: ['staffCap'], 4: ['staffBoot'] };
+  const anchors = { 1: [torso], 2: arms, 3: [head], 4: knees };
+  for (const { anchor, material, rings } of surfaces) {
+    const span = rings[0].to - rings[0].from;
+    const geometry = loft(rings, rings[0].from, rings[0].to, Math.max(8, Math.round(span * 6)));
+    const name = names[material] || (anchor === 1 && (material === 1 || material === 2) ? surfaceNames[1][1] : surfaceNames[anchor][0]);
+    for (const parent of anchors[anchor]) {
+      const mesh = new THREE.Mesh(geometry, materials[material]);
+      mesh.name = name;
+      mesh.castShadow = !materials[material].transparent;
+      parent.add(mesh);
+    }
+  }
 }
 
 export function buildItemModel(kind) {

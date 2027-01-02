@@ -489,7 +489,8 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
     text('armbandStats', `${state.stamps.length === HUNT.length ? '🏆 Explorer achievement unlocked!' : `${state.stamps.length}/${HUNT.length} hunt stamps`} · ${Math.floor(s.xp)} XP`);
     text('armbandHistory', state.history.length ? `Recent: ${state.history.join(' · ')}` : 'No activity recorded yet.');
     text('armbandAlerts', s.connected ? `Game weather: ${s.weather}. ${s.faults.some(Boolean) ? 'A ride is closed for simulated repairs.' : 'No ride closure reported.'}` : 'Park connection unavailable; game status may be stale.');
-    text('armbandPlayers', `Other players in park: ${s.players.length ? s.players.join(', ') : 'None in this session'}.`);
+    const unnamed = s.unnamedPlayers ? ` ${s.unnamedPlayers} more not nearby.` : '';
+    text('armbandPlayers', `Players you can identify: ${s.players.length ? s.players.join(', ') : 'none right now'}.${unnamed}`);
     text('armbandNotice', state.note ? `Local group note (not sent): ${state.note}` : 'No local group note.');
     renderWellness(s);
   };
@@ -566,6 +567,7 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
       if (panel.classList.contains('open')) render();
     },
     record: message => { state.record(message); save(); if (panel.classList.contains('open')) render(); },
-    refreshWallet: alert => account.refreshWallet(alert)
+    refreshWallet: alert => account.refreshWallet(alert),
+    groupMembers: () => state.group
   };
 }

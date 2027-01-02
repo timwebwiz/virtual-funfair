@@ -49,6 +49,14 @@
  #challenge meter{width:200px}
  #armbandButton{position:fixed;right:80px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:4;display:none}
  #armbandLogo{display:block;width:min(100%,520px);height:auto;margin:8px auto 16px}
+ #cameraBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:5;display:flex;gap:4px;white-space:nowrap}
+ #cameraBar[hidden],#cameraPanel[hidden]{display:none}
+ #cameraBar button{margin:0;padding:8px 10px;font-size:14px}
+ #cameraPanel{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);width:min(280px,90vw);max-height:60vh;overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;white-space:normal;background:var(--ui-background);border:1px solid var(--park-gold);border-radius:10px;padding:10px;font-size:13px}
+ #cameraPanel input[type=range]{display:block;width:100%;margin:2px 0;padding:0}
+ #cameraPanel input[type=checkbox]{margin:0 4px 0 0}
+ body.first-person #challenge{top:auto;bottom:70px;transform:translateX(-50%)}
+ @media(max-width:900px){#cameraBar{bottom:calc(204px + env(safe-area-inset-bottom,0px))}}
  #armband{display:none;position:fixed;inset:5vh 5vw;z-index:7;background:var(--ui-background);color:var(--ui-text);border:2px solid var(--park-gold);border-radius:16px;padding:16px;overflow:auto;max-width:800px;margin:auto;box-shadow:0 4px 30px #000b}
  #armband.open{display:block}
  #armband h2,#armband h3{margin:8px 0}
@@ -126,7 +134,7 @@
  <p id="msg" style="font-size:12px"></p>
 </div></div>
 <div id="custom"><div class="panel"><div><canvas id="preview" width="220" height="300"></canvas><p style="font-size:12px;margin:6px 0">Yellow bar = 175 cm. Height and build adjust the stylized avatar.</p></div><div><div id="fields"></div><button id="randomize">🎲 Random</button><button id="custDone">Done</button></div></div></div>
-<div id="hud" aria-live="polite">WASD / arrows / joystick: move · E: shout (attracts security) · F: faint · H: injured · C: severe emergency (medic + ambulance) · R: call maintenance · L: drop litter · M: edit avatar · Shift: sprint · Space: jump · G: lift/drop crate (walk into crates to push) · 1-0/X: emotes · Q: shake head · K: fist · drag: rotate camera</div>
+<div id="hud" aria-live="polite">WASD / arrows / joystick: move · E: shout (attracts security) · F: faint · H: injured · C: severe emergency (medic + ambulance) · R: call maintenance · L: drop litter · M: edit avatar · Shift: sprint · Space: jump · G: lift/drop crate (walk into crates to push) · 1-0/X: emotes · Q: shake head · K: fist · drag: look around · V: first/third person</div>
 <div id="natureRuntimeStatus" role="status"></div>
 <button id="walletHud" type="button" aria-label="Armband balance, open armband" hidden></button>
 <div id="walletToasts" role="status" aria-live="polite"></div>
@@ -141,6 +149,20 @@
  <small>Use for an in-game safety concern. This does not contact real emergency services.</small>
 </div>
 <button id="armbandButton" aria-haspopup="dialog">⌚ Armband</button>
+<div id="cameraBar" role="group" aria-label="Camera controls" hidden>
+ <div id="cameraPanel" hidden>
+  <label>Field of view <output id="cameraFovValue"></output><input id="cameraFov" type="range"></label>
+  <label>Look sensitivity <output id="cameraSensitivityValue"></output><input id="cameraSensitivity" type="range"></label>
+  <label>Third-person distance <output id="cameraDistanceValue"></output><input id="cameraDistance" type="range"></label>
+  <label class="check"><input id="cameraInvertX" type="checkbox"> Invert horizontal look</label>
+  <label class="check"><input id="cameraInvertY" type="checkbox"> Invert vertical look</label>
+  <label class="check"><input id="cameraLevel" type="checkbox"> Keep horizon level on rides</label>
+  <button id="cameraReset" type="button">Reset camera</button>
+  <small>Drag to look. V switches view. Rides and games start in first person.</small>
+ </div>
+ <button id="viewToggle" type="button" title="Switch view (V)"></button>
+ <button id="cameraSettingsButton" type="button" aria-expanded="false" aria-controls="cameraPanel">⚙ Camera</button>
+</div>
 <div id="armband" role="dialog" aria-modal="true" aria-labelledby="armbandTitle">
  <button id="armbandClose" style="float:right">Close</button>
  <h2 id="armbandTitle">⌚ Smart armband</h2>
@@ -282,7 +304,7 @@
    <button id="wellnessSaveGoals">Save wellness goals</button><p id="wellnessStatus" aria-live="polite"></p>
   </section>
   <section><h3>Safety &amp; support</h3><p id="armbandAlerts"></p><p>These are game-state indicators, not safety monitoring.</p><button id="armbandSupport">Call in-game maintenance</button><button id="armbandEmergency">Simulate emergency</button><p id="armbandSupportStatus" aria-live="polite"></p></section>
-  <section id="socialSection"><h3>Players &amp; group</h3><p>Use public park chat to talk to players. Group names and notifications below are local notes only; they do not track or notify anyone.</p><button id="armbandChat">Open public chat</button><div id="armbandPlayers"></div><label>Group member <input id="armbandMember" maxlength="20"></label><button id="armbandAdd">Add</button><div id="armbandGroup"></div><label>Group note <input id="armbandNote" maxlength="80"></label><button id="armbandNotify">Save local note</button><p id="armbandNotice" aria-live="polite"></p></section>
+  <section id="socialSection"><h3>Players &amp; group</h3><p>Use public park chat to talk to players. Names appear when someone is nearby or interacts with you. Adding a group member shows their name tag to you anywhere in the park; group notes and notifications below are local only and do not notify anyone.</p><button id="armbandChat">Open public chat</button><div id="armbandPlayers"></div><label>Group member <input id="armbandMember" maxlength="20"></label><button id="armbandAdd">Add</button><div id="armbandGroup"></div><label>Group note <input id="armbandNote" maxlength="80"></label><button id="armbandNotify">Save local note</button><p id="armbandNotice" aria-live="polite"></p></section>
   <section class="arm-wide"><h3>Group itinerary</h3>
    <p>One simulated day, using your chosen times. Sharing changes only the member views in your own armband; signed-in state syncs to your other devices, not to group members.</p>
    <label>View as <select id="planViewer"><option value="">Organizer</option></select></label>

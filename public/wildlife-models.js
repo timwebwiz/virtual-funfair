@@ -81,6 +81,19 @@ export const buildParkDetails = (runtime, script) => {
   return { parkLights, seasons, grass, tree: [...treeBase, ...treeLayer], pine: [...pineBase, ...pineLayer], shrub: [...shrubBase, ...shrubLayer], flower, water, avatar, wheel, wheelSupports, carousel, mascot: { body: mascotBody, wing: mascotWing }, entrance, foodTent, wheelCabin, cabinMotion, dinosaur, prehistoricLandscape, stegosaurus, triceratops, sauropod, stegosaurusDetail, triceratopsDetail, sauropodDetail, paradeFoliage, paradeFoliageDetail, paradeIslandDetail, paradeLog, paradePlatform, paradeTent, paradeSeats, paradeSupports, beeCar, beeFlower, beeMotion, spiderBody, spiderArm, spiderCar, spiderAnimatronic, spiderMotion, teaProfile, teaDecoration, teaCat, teaHatter, teaAlice, teaPot, walkwayCurve, elevatedSurround, elevatedMotion, paradeFence };
 };
 
+export function buildCameraSettings(runtime, script) {
+  const [parts] = buildModels(runtime, script, [0], (_, group) => group === 0, (_, color) => color === 0,
+    { maxCoordinate: 200, maxScale: 10 });
+  const rows = parts.map(([, , a, b, c, step]) => [a, b, c, step].map(value => Math.round(value * 1000) / 1000));
+  if (rows.length !== 7 || parts.some((part, i) => part[8] !== i) ||
+      rows.slice(0, 4).some(([min, initial, max]) => min > initial || initial > max) ||
+      rows[0][0] <= 0 || rows[0][2] >= 180 || rows[4].slice(0, 3).some(value => value <= 0) ||
+      rows.slice(5).some(row => row.slice(0, 3).some(value => value <= 0))) {
+    throw new Error('AngelScript returned invalid camera settings');
+  }
+  return rows;
+}
+
 export async function loadWildlifeModels() {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./wildlife-worker.js', import.meta.url), { type: 'module' });

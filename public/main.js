@@ -34,6 +34,8 @@ import { createParkAudio } from './park-audio.js';
 import { createParkAmbience } from './park-ambience.js';
 import { canJoinParade, createParkMascot, PARADE_JOIN_RANGE } from './park-mascot.js';
 import { createParkCameras, renderCameraView } from './park-cameras.js';
+import { cameraSpec, showName } from './camera-settings.js';
+import { createCameraControls } from './camera-controls.js';
 
 const footingAt = (x, z) => Math.max(heightAt(x, z), elevatedBoardingHeight(x, z));
 const dev = detectDevice();
@@ -53,6 +55,7 @@ const saveAvatar = () => { try { localStorage.setItem('vf-avatar', JSON.stringif
 if (hadSavedPhoto) saveAvatar();
 let onAvatarChange = () => {};
 let parkDetails = null;
+let cameraRows;
 const customizer = initCustomizer({ root: $('custom'), get: () => avatar, set: a => { avatar = a; saveAvatar(); }, getModelDetails: () => parkDetails?.avatar });
 const openCustom = () => { $('custom').style.display = 'flex'; customizer.show(); };
 const closeCustom = () => { $('custom').style.display = 'none'; customizer.hide(); onAvatarChange(); };
@@ -66,7 +69,7 @@ $('go').onclick = async () => {
   let models = null;
   try {
     const result = await loadWildlifeModels();
-    models = result.models; parkDetails = result.details;
+    models = result.models; parkDetails = result.details; cameraRows = result.camera || undefined;
     if (result.errors.length) {
       console.error('Unable to generate AngelScript models:', result.errors.join('; '));
       $('natureRuntimeStatus').textContent = 'Some AngelScript models are unavailable; using simpler models.';
@@ -142,6 +145,7 @@ function start(name, models) {
       : enabled ? 'Spoken ride announcements are on.' : 'Spoken ride announcements are off.';
   };
 
+  const cameraSettings = cameraSpec(cameraRows);
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
@@ -295,7 +299,20 @@ function start(name, models) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }));
     s.scale.set(1.2, 0.3, 1); s.position.y = 2.2; return s;
   };
-  const tagged = (g, text) => { const t = nameTag(text); t.position.y = (g.userData.top || 2) + 0.25; g.add(t); return t; };
+  // People's tags stay hidden until updateNameTag reveals them.
+  const personTag = text => { const t = nameTag(text); t.material.fog = false; t.visible = false; return t; };
+  const tagged = (g, text) => { const t = personTag(text); t.position.y = (g.userData.top || 2) + 0.25; g.add(t); g.nameTag = t; return t; };
+  const taggedSelf = (g, text) => { const t = tagged(g, text); t.visible = true; return t; };
+  const revealName = (g, seconds = cameraSettings.names.seconds) => { if (g) g.revealedUntil = performance.now() + seconds * 1000; };
+  const updateNameTag = (g, name, group, now) => {
+    const distance = Math.hypot(g.position.x - me.position.x, g.position.z - me.position.z);
+    const grouped = group.has(String(name).toLowerCase());
+    const tag = g.nameTag, scale = grouped ? Math.max(1, distance / cameraSettings.names.interaction) : 1;
+    tag.visible = showName({ distance, grouped, revealedUntil: g.revealedUntil, now, near: cameraSettings.names.near });
+    // Group members stay readable across the park, including behind scenery.
+    tag.material.depthTest = !grouped; tag.renderOrder = grouped ? 10 : 0;
+    tag.scale.set(1.2 * scale, 0.3 * scale, 1);
+  };
   const makePlayer = p => {
     const g = buildAvatar(p.avatar || defaultAvatar(), eyeReflections.texture, parkDetails?.avatar);
     tagged(g, p.name + stars(p.avatar && p.avatar.level)); g.position.set(p.x, 0, p.z);
@@ -551,7 +568,7 @@ function start(name, models) {
       const radio = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 0.07), new THREE.MeshStandardMaterial({ color: '#263447', metalness: 0.2 }));
       radio.position.set(0.28, 1.42, 0.12); g.add(radio);
     }
-    const tg = nameTag(r.name); if (r.role === 'ambulance') tg.position.y = 3.4; g.add(tg); const b = bubble(); if (r.role === 'ambulance') b.position.y = 4; g.add(b);
+    const tg = personTag(r.name); if (r.role === 'ambulance') tg.position.y = 3.4; g.add(tg); g.nameTag = tg; g.personName = r.name; const b = bubble(); if (r.role === 'ambulance') b.position.y = 4; g.add(b);
     Object.assign(g.userData, { tx: 0, tz: 0, try: 0, moving: 0, role: r.role, siren: 0 });
     scene.add(g); npcs.set(r.id, { g, b, init: false });
   };
@@ -582,11 +599,11 @@ function start(name, models) {
   };
   let meDown = false, meHurt = false, lockUntil = 0;
 
-  let me = buildAvatar(avatar, eyeReflections.texture, parkDetails?.avatar), meTag = tagged(me, name + stars(avatar.level)); me.position.set(0, 0, 8); scene.add(me);
+  let me = buildAvatar(avatar, eyeReflections.texture, parkDetails?.avatar), meTag = taggedSelf(me, name + stars(avatar.level)); me.position.set(0, 0, 8); scene.add(me);
   let vy = 0;
   const swapMe = () => { // rebuild own avatar after customization
     const pos = me.position.clone(), ry = me.rotation.y; scene.remove(me);
-    me = buildAvatar(avatar, eyeReflections.texture, parkDetails?.avatar); meTag = tagged(me, name + stars(avatar.level)); me.position.copy(pos); me.rotation.y = ry; scene.add(me); setDown(me, meDown); reattach();
+    me = buildAvatar(avatar, eyeReflections.texture, parkDetails?.avatar); meTag = taggedSelf(me, name + stars(avatar.level)); me.position.copy(pos); me.rotation.y = ry; scene.add(me); setDown(me, meDown); reattach();
   };
   onAvatarChange = () => { swapMe(); if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'avatar', avatar })); };
 
@@ -750,7 +767,7 @@ function start(name, models) {
         }
       }
       const live = new Set();
-      m.n.forEach(s => { const o = npcs.get(s.id); if (!o) return; live.add(s.id); const u = o.g.userData; if (!o.init) { o.g.position.set(s.x, 0, s.z); o.init = true; } Object.assign(u, { tx: s.x, tz: s.z, try: s.r, moving: s.m, siren: s.e, mood: s.mo, activity: s.ac, hurt: s.h, tired: s.tr, sprint: s.sp, speed: s.v }); if (s.g && s.g !== o.gest) o.emote = { e: s.g, at: performance.now() }; o.gest = s.g; if (s.s !== o.b.userData.text) u.speech = s.s ? createSpeech(s.s, performance.now(), 3.8) : null; setBubble(o.b, s.s); setDown(o.g, s.d); });
+      m.n.forEach(s => { const o = npcs.get(s.id); if (!o) return; live.add(s.id); const u = o.g.userData; if (!o.init) { o.g.position.set(s.x, 0, s.z); o.init = true; } Object.assign(u, { tx: s.x, tz: s.z, try: s.r, moving: s.m, siren: s.e, mood: s.mo, activity: s.ac, hurt: s.h, tired: s.tr, sprint: s.sp, speed: s.v }); if (s.g && s.g !== o.gest) o.emote = { e: s.g, at: performance.now() }; o.gest = s.g; if (s.s && Math.hypot(s.x - me.position.x, s.z - me.position.z) <= cameraSettings.names.interaction) revealName(o.g); if (s.s !== o.b.userData.text) u.speech = s.s ? createSpeech(s.s, performance.now(), 3.8) : null; setBubble(o.b, s.s); setDown(o.g, s.d); });
       npcs.forEach((o, id) => { if (!live.has(id)) { scene.remove(o.g); npcs.delete(id); } });
     }
     else if (m.t === 'radio') { const r = $('radio'), d = document.createElement('div'); d.textContent = `${m.from}: ${m.text}`; r.appendChild(d); while (r.children.length > 7) r.removeChild(r.children[1]); }
@@ -771,7 +788,7 @@ function start(name, models) {
     else if (m.t === 'avatar') { const old = others.get(m.id); if (old) { const u = old.userData, p = old.position.clone(), r = old.rotation.y; scene.remove(old); const g = buildAvatar(m.avatar, eyeReflections.texture, parkDetails?.avatar); tagged(g, m.name + stars(m.avatar.level)); g.position.copy(p); g.rotation.y = r; delete u.parts; g.userData = u; scene.add(g); others.set(m.id, g); reattach(); } }
     else if (m.t === 'move') { const g = others.get(m.id); if (g) Object.assign(g.userData, { tx: m.x, ty: m.y || 0, tz: m.z, try: m.ry, s: m.s }); }
     else if (m.t === 'voicePose') { const g = others.get(m.id); if (g) g.userData.voicePose = { shape: m.shape, at: performance.now() }; }
-    else if (m.t === 'emote') { const g = others.get(m.id); if (g) { g.userData.emote = { e: m.e, at: performance.now() }; const me2 = emoteState(meEmote, performance.now()); if (m.e === 'handshake' && me2.emote === 'handshake' && Math.hypot(g.position.x - me.position.x, g.position.z - me.position.z) < 3.5) $('hud').textContent = `🤝 You shook hands with ${g.userData.name}!`; } }
+    else if (m.t === 'emote') { const g = others.get(m.id); if (g) { if (Math.hypot(g.position.x - me.position.x, g.position.z - me.position.z) <= cameraSettings.names.interaction) revealName(g); g.userData.emote = { e: m.e, at: performance.now() }; const me2 = emoteState(meEmote, performance.now()); if (m.e === 'handshake' && me2.emote === 'handshake' && Math.hypot(g.position.x - me.position.x, g.position.z - me.position.z) < 3.5) $('hud').textContent = `🤝 You shook hands with ${g.userData.name}!`; } }
     else if (m.t === 'crate') { const c = crates.get(m.id); if (c && c.userData.by == null) { c.userData.x = m.x; c.userData.z = m.z; c.position.set(m.x, c.userData.sz / 2, m.z); } }
     else if (m.t === 'carry') { const c = crates.get(m.id); if (c) { if (m.by == null) putCrate(c, m.x, m.z); else { c.userData.by = m.by; attach(c); if (m.by === myId) $('hud').textContent = `You lifted a ${m.w} kg crate. Press G to put it down.`; } } }
     else if (m.t === 'note') $('hud').textContent = m.text;
@@ -780,7 +797,7 @@ function start(name, models) {
     else if (m.t === 'report-result') $('parkReportStatus').textContent = m.text;
     else if (m.t === 'bonus') { xp += m.xp; try { localStorage.setItem('vf-xp', String(Math.floor(xp))); } catch {} $('hud').textContent = m.text; }
     else if (m.t === 'leave') { voice.remove(m.id); const g = others.get(m.id); if (g) { scene.remove(g); others.delete(m.id); } }
-    else if (m.t === 'chat') { $('hud').textContent = `${m.id === myId ? name : 'Player ' + m.id}: ${m.text}`; }
+    else if (m.t === 'chat') { revealName(others.get(m.id)); $('hud').textContent = `${m.id === myId ? name : 'Player ' + m.id}: ${m.text}`; }
   };
 
   // ---------- Input ----------
@@ -903,6 +920,7 @@ function start(name, models) {
     if (webcamsOpen || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || armband.isOpen() || $('custom').style.display === 'flex' || $('challenge').style.display === 'block') return;
     const k = e.key.toLowerCase(); keys[k] = true;
     if (k === 'm') openCustom();
+    if (k === 'v' && !e.repeat) cameraControls.toggle();
     lastInput = performance.now();
     if (k === 'g') toggleCarry();
     if (k === 'x') $('emoBtn').click();
@@ -944,7 +962,7 @@ function start(name, models) {
     }),
     onAccountChange: signedIn => syncParkAccount(signedIn, signedIn),
     onWallet: data => parkEntry.showWallet(data),
-    getState: () => ({ position: me.position, name, avatar, activity, needs, interest: avatar.interest, mood: avatar.mood, faults: rideFault.map((fault, i) => fault || (rideOperations[Object.keys(RIDES)[i]]?.staffed === false ? 1 : 0)), weather, xp, connected: ws.readyState === 1 && parkSnapshot, players: [...others.values()].map(g => g.userData.name) }),
+    getState: () => ({ position: me.position, name, avatar, activity, needs, interest: avatar.interest, mood: avatar.mood, faults: rideFault.map((fault, i) => fault || (rideOperations[Object.keys(RIDES)[i]]?.staffed === false ? 1 : 0)), weather, xp, connected: ws.readyState === 1 && parkSnapshot, players: [...others.values()].filter(g => g.nameTag.visible).map(g => g.userData.name), unnamedPlayers: [...others.values()].filter(g => !g.nameTag.visible).length }),
     support: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; callMaint(); return 'In-game maintenance requested; this is only a simulation.'; },
     emergency: () => { if (ws.readyState !== 1) return 'Disconnected: no in-game request sent.'; if (meDown) return 'Your avatar is already down.'; critical(); return 'Simulated emergency triggered for your avatar; no real responders are contacted.'; },
     setMood: mood => {
@@ -1041,13 +1059,20 @@ function start(name, models) {
     j.ontouchend = () => { joy.x = joy.y = 0; n.style.left = n.style.top = '35px'; };
   }
 
-  // drag to orbit the camera, wheel to zoom
-  let camYaw = 0, camDist = 8, dragging = false, lastX = 0;
-  const cv = renderer.domElement;
-  cv.addEventListener('pointerdown', e => { if (!webcamsOpen) { dragging = true; lastX = e.clientX; } });
-  addEventListener('pointerup', () => dragging = false);
-  addEventListener('pointermove', e => { if (dragging) { camYaw -= (e.clientX - lastX) * 0.006; lastX = e.clientX; } });
-  cv.addEventListener('wheel', e => { camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.01, 4, 16); });
+  // drag to look or orbit, wheel to zoom, V or the on-screen control to change view
+  const cameraControls = createCameraControls({ camera, canvas: renderer.domElement, spec: cameraSettings, reduceMotion: dev.reduceMotion, canDrag: () => !webcamsOpen });
+  // Games are watched from the throwing spot, clear of the prompt and the facility post.
+  const gameAnchor = id => {
+    const f = FACILITIES.find(place => place.id === id), ground = heightAt(f.x, f.z);
+    return {
+      eye: new THREE.Vector3(f.x - 0.4, ground + me.userData.top * cameraSettings.eye.standing, f.z + 3.2),
+      target: new THREE.Vector3(f.x, ground + (id === 'game' ? 1.4 : 0.5), f.z - (id === 'game' ? 0 : 2.5))
+    };
+  };
+  const rideSeatObject = () => ({ wheel: cabins, carousel: paradeSeats, bumblebee: bumblebee.seats, webSlinger: webSlinger.seats, teaParty: teaParty.seats })[riding][rideSeat];
+  const playing = () => activity === 'game' || activity === 'sport';
+  const posture = () => riding || ['sit', 'eat', 'drink', 'kneel', 'restroom'].includes(activity) ? 'seated'
+    : meDown || ['lie', 'sleep', 'crawl'].includes(activity) ? 'lying' : 'standing';
   let load = 0, focus = 'focused', speedNow = 0, slopeNow = 0, mudNow = false, stab = 1, lite = 0, camBase = 0;
   const gov = new QualityGovernor(dev.lowEnd ? 1 : 0), sendEvery = dev.slowNet ? 0.15 : 0.05;
   const applyQuality = q => { applyParkQuality(renderer, scene, sun, q, devicePixelRatio); lite = q; };
@@ -1060,7 +1085,7 @@ function start(name, models) {
     const pad = pollGamepad();
     const padEnabled = pad && !armband.isOpen() && !webcamsOpen && $('custom').style.display !== 'flex' && $('challenge').style.display !== 'block' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
     if (padEnabled) {
-      camYaw -= pad.cam * dt * 2.5;
+      cameraControls.gamepad(pad.cam, pad.camY, dt);
       if (pad.jump) jump(); if (pad.grab) toggleCarry(); if (pad.wave) doEmote('wave'); if (pad.emotes) doEmote('cheer');
     }
     const date = new Date(), clockMin = localClockMinutes(date);
@@ -1094,7 +1119,7 @@ function start(name, models) {
     needs.update(dt, activity);
     if ((armbandTick += dt) >= 1) { armbandTick = 0; armband.update(); }
     if ((needsSave += dt) >= 10) { needsSave = 0; try { localStorage.setItem('vf-needs', JSON.stringify(needs)); } catch {} }
-    if (moving || dragging) lastInput = now;
+    if (moving || cameraControls.dragging) lastInput = now;
     const idleFor = (now - lastInput) / 1000;
     const temp = feelTemp(clockMin, weather), carried = carryingId();
     const wantSprint = !['crawl', 'climb'].includes(activity) && (!!keys.shift || !!(padEnabled && pad.sprint) || len > 0.95);
@@ -1107,7 +1132,7 @@ function start(name, models) {
       me.rotation.y = 0; vy = 0; speedNow = 0; slopeNow = 0; mudNow = false;
     } else if (moving && !frozen) {
       dx /= Math.max(len, 1); dz /= Math.max(len, 1);
-      const c = Math.cos(camYaw), s = Math.sin(camYaw), wx = dx * c + dz * s, wz = -dx * s + dz * c; // camera-relative
+      const c = Math.cos(cameraControls.yaw), s = Math.sin(cameraControls.yaw), wx = dx * c + dz * s, wz = -dx * s + dz * c; // camera-relative
       const load = carried ? Math.max(0.5, 1 - carried.userData.w / (stats.carryKg * 2.4)) : 1;
       const target0 = (meHurt ? 0.5 : 1) * stats.walk * (sprinting ? stats.sprintMul : 1) * Math.sqrt(Math.max(me.userData.top, 1.4) / 2) * Math.min(len, 1) * load * pushF * (vitals.stumble > 0 ? 0.4 : 1) * (vitals.winded ? 0.75 : 1);
       slopeNow = slopeAlong(me.position.x, me.position.z, wx, wz); mudNow = onMud(me.position.x, me.position.z);
@@ -1167,7 +1192,7 @@ function start(name, models) {
     parade.update(t, me.position, rideOperations.carousel?.phase === 'running', lit * (weather === 'rain' ? 0.5 : 1), dev.reduceMotion, paradeElapsed);
     parade.fence.update(t, rideOperations.carousel?.phase, dev.reduceMotion);
     if (riding) {
-      const seat = riding === 'wheel' ? cabins[rideSeat] : riding === 'carousel' ? paradeSeats[rideSeat] : riding === 'bumblebee' ? bumblebee.seats[rideSeat] : riding === 'webSlinger' ? webSlinger.seats[rideSeat] : teaParty.seats[rideSeat];
+      const seat = rideSeatObject();
       seat.getWorldPosition(me.position);
       me.position.y += riding === 'wheel' ? -0.5 : 0.4;
       if (riding === 'carousel') me.rotation.y = carousel.rotation.y + seat.rotation.y;
@@ -1218,6 +1243,10 @@ function start(name, models) {
     }
     animateAvatar(me, t, { moving: poseMoving, speed: sprinting ? 11 : 8, sprint: sprinting, jumping, mood, tired: vitals.tired, temp, hurt: meHurt, carry: !!carried, push: pushing, stumble: vitals.stumble, look: lkS, slope: slopeNow, sway: Math.max(0, 1 - stab), calm: dev.reduceMotion, hair, activity, speech: voiceShape, ...emoteState(meEmote, now) });
 
+    cameraControls.setSession(riding ? `ride:${riding}` : playing() ? `game:${activity}` : null);
+    // An idle first-person avatar faces where its player is looking.
+    if (cameraControls.firstPerson && !moving && !frozen && !activity && !meEmote) me.rotation.y = cameraControls.yaw + Math.PI;
+
     // experience: playing time raises the skill level
     xp += dt; xpSave += dt;
     if (xpSave > 10) { xpSave = 0; try { localStorage.setItem('vf-xp', String(Math.floor(xp))); } catch {} }
@@ -1244,6 +1273,7 @@ function start(name, models) {
       turn(g, u.try, 0.3);
       const o = u.s || {}, mv = d > 0.02 || (o.activity === 'climb' && vertical > 0.02); if (mv) u.emote = null;
       const remoteSpeech = voice.remoteShape(id) || (u.voicePose && now - u.voicePose.at < 350 ? u.voicePose.shape : null);
+      if (remoteSpeech) revealName(g);
       animateAvatar(g, t, { moving: mv && o.activity !== 'ride', speed: o.sp ? 11 : 8, sprint: o.sp, jumping: o.jp, mood: o.m, tired: o.tr, temp: o.tp, hurt: u.hurt, carry: [...crates.values()].some(c => c.userData.by === id), push: o.pu, stumble: o.st, look: o.lk, calm: dev.reduceMotion, hair, activity: o.activity, speech: remoteSpeech, ...emoteState(u.emote, now) });
     });
     npcs.forEach(o => {
@@ -1266,6 +1296,9 @@ function start(name, models) {
       }
       g.position.y = heightAt(g.position.x, g.position.z) + (u.down ? 0.25 : 0);
     });
+    const group = new Set(armband.groupMembers().map(member => member.toLowerCase()));
+    others.forEach(g => updateNameTag(g, g.userData.name, group, now));
+    npcs.forEach(o => updateNameTag(o.g, o.g.personName, group, now));
     scanShadows(performance.now());
     sun.intensity = 2.2 * lit * (weather === 'rain' ? 0.5 : 1);
     const target = night ? new THREE.Color('#0b1030') : weather === 'rain' ? sky.rain : dusk ? new THREE.Color('#ff9a6b') : sky.clear;
@@ -1299,8 +1332,7 @@ function start(name, models) {
     wheelLights.forEach((bulb, i) => { bulb.material.emissiveIntensity = 1.1 + (rideOperations.wheel?.phase === 'running' && Math.sin(t * 5 + i) > 0 ? 0.7 : 0); });
     updateRideSafetyControls();
     beacons.forEach((b, i) => { const v = rideFault[i]; b.visible = !!v; if (v) { b.material.color.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissive.set(v === 2 ? '#ff2020' : '#ffb000'); b.material.emissiveIntensity = Math.sin(t * 8) > 0 ? 3 : 0.3; } });
-    camera.position.lerp(new THREE.Vector3(me.position.x + Math.sin(camYaw) * camDist, me.position.y + 4.5 * camDist / 8 + 0.5, me.position.z + Math.cos(camYaw) * camDist), 0.15);
-    camera.lookAt(me.position.x, me.position.y + 1.3 * (me.userData.top || 2) / 2, me.position.z);
+    cameraControls.place({ position: me.position, top: me.userData.top || 2, posture: posture(), anchor: riding ? { seat: rideSeatObject() } : playing() ? gameAnchor(activity) : null });
     if (t - lastEyeReflection >= (lite ? 12 : 5)) { eyeReflections.update(me); lastEyeReflection = t; }
     parkEntrance.update(date, dt, me.position, {
       active: mascot.group.userData.appearance === 'parade',
@@ -1317,6 +1349,12 @@ function start(name, models) {
         if (preview.height !== height) preview.height = height;
         preview.getContext('2d').drawImage(renderer.domElement, 0, 0, preview.width, preview.height);
       }
-    } else renderer.render(scene, camera);
+    } else {
+      // Hide the player's own body (but not a carried crate) from their first-person view.
+      const hidden = cameraControls.firstPerson ? me.children.filter(part => part.visible && !part.userData.w) : [];
+      for (const part of hidden) part.visible = false;
+      renderer.render(scene, camera);
+      for (const part of hidden) part.visible = true;
+    }
   });
 }

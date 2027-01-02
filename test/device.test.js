@@ -13,7 +13,7 @@ test('standard Xbox and PlayStation gamepads provide movement and edge-triggered
 
   try {
     pads = [makePad('Xbox', 0)];
-    assert.deepEqual(pollGamepad(), { x: 0, y: -0.8, cam: 0.6, sprint: true, jump: true, grab: false, wave: false, emotes: false });
+    assert.deepEqual(pollGamepad(), { x: 0, y: -0.8, cam: 0.6, camY: 0, sprint: true, jump: true, grab: false, wave: false, emotes: false });
     assert.equal(pollGamepad().jump, false);
     pads = [];
     assert.equal(pollGamepad(), null);

@@ -26,7 +26,7 @@ export function pollGamepad() {
   if (!pad) return null;
   const dz = v => (Math.abs(v) < 0.18 ? 0 : v);
   return {
-    x: dz(pad.axes[0] || 0), y: dz(pad.axes[1] || 0), cam: dz(pad.axes[2] || 0),
+    x: dz(pad.axes[0] || 0), y: dz(pad.axes[1] || 0), cam: dz(pad.axes[2] || 0), camY: dz(pad.axes[3] || 0),
     sprint: !!(pad.buttons[7] && pad.buttons[7].pressed) || !!(pad.buttons[5] && pad.buttons[5].pressed),
     jump: pressed(pad, 0, 'a'), grab: pressed(pad, 1, 'b'), wave: pressed(pad, 2, 'x'), emotes: pressed(pad, 3, 'y')
   };

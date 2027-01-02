@@ -184,6 +184,7 @@
     <div><strong id="profileXp">0 XP</strong><span>Experience</span></div>
     <div><strong id="profileAchievement">0 / 3</strong><span>Hunt stamps</span></div>
     <div><strong id="profileRecent">No recent activity</strong><span>Latest activity</span></div>
+    <div><strong id="profileItems">0 entries</strong><span>Inventory</span></div>
    </div>
    <nav class="profile-shortcuts" aria-label="Profile shortcuts">
     <button type="button" data-profile-target="vitalsSection">Player stats</button>
@@ -192,6 +193,7 @@
     <button type="button" data-profile-target="webcamsPanel">Park cameras</button>
     <button type="button" data-profile-target="socialSection">Friends &amp; chat</button>
     <button type="button" data-profile-target="activitySection">Achievements &amp; history</button>
+    <button type="button" data-profile-target="itemsSection">My inventory</button>
     <button type="button" data-profile-target="inventorySection">Armband wallet</button>
     <button type="button" data-profile-target="shopSection">Park vendors</button>
     <button type="button" data-profile-target="passesSection">Park passes</button>
@@ -199,6 +201,9 @@
     <button type="button" data-profile-target="notificationSection">Notifications</button>
    </nav>
   </section>
+  <section class="arm-wide" id="itemsSection"><h3>My inventory</h3><p id="itemsSignIn"></p>
+   <label>Type <select id="items-category"></select></label> <label>Rarity <select id="items-rarity"></select></label> <label>Usage <select id="items-usage"></select></label> <label>Sort by <select id="items-sort"></select></label>
+   <ul id="itemsList"></ul><p id="itemsStatus" role="status"></p></section>
   <section class="arm-wide" id="vitalsSection"><h3>Player stats</h3><p id="vitals">Loading player stats…</p><p>These are in-game stats, not real health data.</p></section>
   <section class="arm-wide" id="audioSection"><h3>Voice &amp; park audio</h3>
    <div id="voiceControls"><button id="voiceListen" aria-pressed="false" disabled>Enable voice</button><button id="voiceMic" aria-pressed="false" disabled>Turn microphone on</button><div id="voiceStatus" aria-live="polite">Voice off.</div></div>

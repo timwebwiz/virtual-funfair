@@ -134,6 +134,7 @@ export function initShop({ getAvatar, wear, consume, buy, modelDetails }) {
   render();
   return {
     render,
+    view,
     // null means signed out; otherwise a map of owned item ids to quantities.
     setOwned(next) {
       signedIn = !!next; owned = next || {};

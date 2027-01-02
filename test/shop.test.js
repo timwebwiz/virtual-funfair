@@ -81,6 +81,7 @@ test('vendor purchases need sign-in, charge the set token price and record owner
   const account = (await api('/api/me', null, cookie)).data;
   assert.equal(account.balance, balance, 'a rejected repeat purchase is not charged');
   assert.deepEqual(account.souvenirs, { poster: 2, 'shirt-gold': 1 });
+  assert.deepEqual(account.rewards, { welcome: 1, attractions: 0, creative: 0 });
   const userId = accounts.userIdFromRequest({ headers: { cookie } });
   assert.equal(accounts.ownsSouvenir(userId, 'shirt-gold'), true);
   assert.equal(accounts.ownsSouvenir(userId, 'shirt-black'), false);

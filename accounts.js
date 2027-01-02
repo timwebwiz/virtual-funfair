@@ -226,6 +226,10 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
   }
   const souvenirsFor = userId => Object.fromEntries(
     q('SELECT item, quantity FROM souvenirs WHERE user_id=?').all(userId).map(row => [row.item, row.quantity]));
+  const rewardsFor = userId => {
+    const count = pattern => q('SELECT COUNT(*) AS count FROM wallet_credits WHERE user_id=? AND grant_key LIKE ?').get(userId, pattern).count;
+    return { welcome: count('starter:tokens'), attractions: count('daily:%:attractions'), creative: count('daily:%:creative') };
+  };
   const ownsSouvenir = (userId, item) => !!q('SELECT 1 FROM souvenirs WHERE user_id=? AND item=?').get(userId, item);
   const debitTickets = (userId, session, ride) => {
     if (!sessionIsValid(session, userId)) throw new Error('Valid account session required.');
@@ -548,7 +552,7 @@ export function createAccounts({ dataDir = process.env.DATA_DIR || './data', pub
       if (route === '/api/me' && req.method === 'GET') {
         ensureStarterWallet(user.id);
         ensureStarterPasses(user.id);
-        reply(res, 200, { ...accountInfo(user), ...walletData(user.id), souvenirs: souvenirsFor(user.id), dailyRewards: dailyRewardSummary(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
+        reply(res, 200, { ...accountInfo(user), ...walletData(user.id), souvenirs: souvenirsFor(user.id), rewards: rewardsFor(user.id), dailyRewards: dailyRewardSummary(user.id), ...passSummary(user.id), ...stateFor(user.id) }); return true;
       }
       const walletRoute = ['/api/wallet/transfer', '/api/wallet/preferences', '/api/disputes'].includes(route);
       if (walletRoute && req.method === (route === '/api/wallet/preferences' ? 'PUT' : 'POST')) {

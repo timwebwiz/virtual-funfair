@@ -218,7 +218,7 @@ export function recommendation({ needs, interest, faults, favorite }) {
   return open ? `Try the open ${RIDES[open].label}.` : 'All rides are closed; try a plaza game.';
 }
 
-export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea, customize, onAccountChange, createShop, onWallet }) {
+export function initArmband({ getState, support, emergency, chat, onOpen, setMood, emote, action, activity, travelArea, customize, onAccountChange, createShop, createInventory, onWallet }) {
   const $ = id => document.getElementById(id);
   let saved;
   try { saved = JSON.parse(localStorage.getItem('vf-armband') || '{}'); } catch { saved = {}; }
@@ -480,6 +480,7 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
     text('profileXp', `${Math.floor(s.xp)} XP`);
     text('profileAchievement', `${state.stamps.length} / ${HUNT.length}${state.stamps.length === HUNT.length ? ' · Explorer!' : ''}`);
     text('profileRecent', state.history[0] || 'No recent activity');
+    inventory?.setExplorer(state.stamps.length === HUNT.length);
     if (!moodSelectionDirty) $('armbandMood').value = state.avatarMood;
     text('armbandRides', Object.entries(RIDES).map(([id, p], i) => `${p.label}: ${s.connected ? (s.faults[i] ? 'Closed' : 'Open') : 'Status unavailable'} · wait: not simulated`).join(' | '));
     text('armbandRecommend', `Recommendation: ${recommendation({ ...s, favorite: state.favorite })}`);
@@ -523,7 +524,7 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
   };
   renderGroup(); renderPlans(); renderNotifications();
   $('armbandButton').style.display = 'block';
-  $('armbandButton').onclick = () => { onOpen(); panel.classList.add('open'); render(); shop?.render(); $('armbandClose').focus(); };
+  $('armbandButton').onclick = () => { onOpen(); panel.classList.add('open'); render(); shop?.render(); inventory?.render(); $('armbandClose').focus(); };
   $('armbandClose').onclick = () => { panel.classList.remove('open'); $('armbandButton').focus(); };
   panel.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') $('armbandClose').click(); });
   $('armbandAdd').onclick = () => {
@@ -537,7 +538,12 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
   $('armbandEmergency').onclick = () => text('armbandSupportStatus', emergency());
   $('armbandChat').onclick = () => { panel.classList.remove('open'); chat(); };
   const shop = createShop?.(item => account.buy(item));
+  const inventory = createInventory?.({
+    view: item => shop?.view(item),
+    onWear: () => shop?.render()
+  });
   account = initAccount({
+    onHoldings: holdings => inventory?.setHoldings(holdings),
     onAccountChange,
     onSouvenirs: owned => shop?.setOwned(owned),
     snapshot: () => JSON.parse(JSON.stringify(state)),
@@ -568,6 +574,7 @@ export function initArmband({ getState, support, emergency, chat, onOpen, setMoo
     },
     record: message => { state.record(message); save(); if (panel.classList.contains('open')) render(); },
     refreshWallet: alert => account.refreshWallet(alert),
+    refreshInventory: () => inventory?.render(),
     groupMembers: () => state.group
   };
 }

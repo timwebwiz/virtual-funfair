@@ -168,7 +168,11 @@ node wallet-admin.js audit ACCOUNT_ID
 
 ### Park vendors and virtual fitting
 
-Signed-in players can buy from vendors under **Park vendors & fitting room** in the armband: lemonade **1 token**, popcorn snack and cotton candy treat **2 tokens**, Funfair Flamingo poster **2 tokens**, and souvenir shirts (black, maroon, gold) **5 tokens**. The server sets the price from the AngelScript policy and rejects unknown items, repeat shirt purchases and insufficient balances. Food and drink play an eat or drink animation. Posters and shirts are saved to the account as virtual collectibles.
+Signed-in players can buy from vendors under **Park vendors & fitting room** in the armband: lemonade **1 token**, popcorn snack and cotton candy treat **2 tokens**, Funfair Flamingo poster **2 tokens**, and souvenir shirts (black, maroon, gold) **5 tokens**. The server sets the price from the AngelScript policy and rejects unknown items, repeat shirt purchases and insufficient balances. Food and drink are consumed at purchase, playing an eat or drink animation, and are not kept in the inventory. Posters and shirts are saved to the account as virtual collectibles.
+
+### Inventory
+
+**My inventory** in the armband (also linked from the player profile) lists tokens, tickets, day passes, souvenirs, the Explorer trophy and claimed rewards. Items can be filtered by type, rarity and usage, and sorted by type, rarity, usage or name; the rules are in `public/inventory.as`. From the list you can wear shirts, view posters, or jump to the wallet and pass controls. Guests see their visit passes and trophy only.
 
 `public/shop-models.as` models the goods and tailors each shirt from the avatar's height, build, shoulders and hips. Anyone can **Try on** a shirt to preview it in 3D with its virtual size; bought shirts can be worn or taken off, and other players see only shirts the wearer owns.
 

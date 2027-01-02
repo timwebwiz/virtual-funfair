@@ -1,10 +1,12 @@
 import { PARK_AREAS } from './park-passes.js';
 import { initWallet } from './wallet.js';
 
-export function initAccount({ snapshot, replace, anonymousSave, enterArea, onAccountChange = () => {}, onSouvenirs = () => {}, onWallet }) {
+export function initAccount({ snapshot, replace, anonymousSave, enterArea, onAccountChange = () => {}, onSouvenirs = () => {}, onHoldings = () => {}, onWallet }) {
   const $ = id => document.getElementById(id);
   let email = null, accountLabel = null, revision = 0, pending = null, busy = false, syncing = false, generation = 0;
-  const wallet = initWallet({ onChange: onWallet, send: (url, method, body) => request(url, { method, body: JSON.stringify({ ...body, email }) }) });
+  let holdings = null;
+  const hold = part => { holdings = part && { ...holdings, ...part }; onHoldings(holdings); };
+  const wallet = initWallet({ onChange: data => { hold(data && { wallets: data.wallets }); onWallet?.(data); }, send: (url, method, body) => request(url, { method, body: JSON.stringify({ ...body, email }) }) });
   const authResult = new URL(location.href).searchParams.get('auth');
   const authNotices = {
     linked: 'Sign-in provider linked to this account.',
@@ -53,6 +55,7 @@ export function initAccount({ snapshot, replace, anonymousSave, enterArea, onAcc
     }
   };
   const showDailyRewards = data => {
+    if (data.rewards) hold({ rewards: data.rewards });
     if (!data.dailyRewards) return;
     const rewards = data.dailyRewards;
     const explore = rewards.attractions.awarded
@@ -63,9 +66,14 @@ export function initAccount({ snapshot, replace, anonymousSave, enterArea, onAcc
       : 'Use the dance emote for the daily creative activity (20 tokens)';
     $('dailyRewardStatus').textContent = `${explore}. ${creative}.`;
   };
-  const showSouvenirs = data => { if (data.souvenirs) onSouvenirs(data.souvenirs); };
+  const showSouvenirs = data => {
+    if (!data.souvenirs) return;
+    onSouvenirs(data.souvenirs);
+    hold({ souvenirs: data.souvenirs });
+  };
   const showPasses = data => {
     if (!data.passes) return;
+    hold({ passes: data.passes });
     const active = data.passes.active.map(pass => {
       const area = pass.kind === 'full' ? 'all park areas' : areaLabel(pass.area);
       return `${area} until ${new Date(pass.expiresAt).toLocaleString()}`;

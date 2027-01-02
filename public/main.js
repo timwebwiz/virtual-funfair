@@ -18,6 +18,7 @@ import { createRideSigns } from './ride-signage.js';
 import { createParkLights } from './ride-lights.js';
 import { paradeTravel, advanceParadeAngle, createParadeClock } from './parade-motion.js';
 import { initArmband } from './armband.js';
+import { initInventory } from './inventory.js';
 import { initShop, createVendorDisplays } from './shop.js';
 import { loadShopModels } from './shop-models.js';
 import { createNature } from './nature.js';
@@ -955,10 +956,15 @@ function start(name, models) {
     cancelActivity(); activity = kind; meEmote = null; activityUntil = performance.now() + 4000;
     return true;
   };
+  const wearShirt = design => { avatar = { ...avatar, souvenirShirt: design }; saveAvatar(); onAvatarChange(); };
   const armband = initArmband({
     createShop: buy => initShop({
       getAvatar: () => avatar, buy, consume: enjoyPurchase, modelDetails: () => parkDetails?.avatar,
-      wear: design => { avatar = { ...avatar, souvenirShirt: design }; saveAvatar(); onAvatarChange(); }
+      wear: design => { wearShirt(design); armband?.refreshInventory(); }
+    }),
+    createInventory: ({ view, onWear }) => initInventory({
+      view, worn: () => avatar.souvenirShirt || '',
+      wear: design => { wearShirt(design); onWear(); }
     }),
     onAccountChange: signedIn => syncParkAccount(signedIn, signedIn),
     onWallet: data => parkEntry.showWallet(data),

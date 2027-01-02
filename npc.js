@@ -5,8 +5,10 @@ import { maintMethods } from './maint.js';
 import { Crates, crateMethods, CRATE_R } from './stockroom.js';
 import { slopeAlong, onMud, steepness } from './public/terrain.js';
 import { dronePosition, surveillanceCovers } from './public/security-layout.js';
-import { MEGASAURUS, PREHISTORIC_PARADE, RIDES } from './public/activities.js';
+import { FACILITIES, MEGASAURUS, PREHISTORIC_PARADE, RIDES } from './public/activities.js';
+import { PARK_BRAND } from './public/park-brand.js';
 import { paradeTravel } from './public/parade-motion.js';
+import { MIDWAY_FOOD_TENTS, MIDWAY_SHOPS } from './public/midway-layout.js';
 const boothFront = i => { const a = i / 6 * Math.PI * 2; return [Math.cos(a) * 14, Math.sin(a) * 14]; };
 const SPOTS = {
   wheel: [RIDES.wheel.x, RIDES.wheel.z], carousel: [RIDES.carousel.x, RIDES.carousel.z], booth0: boothFront(0), booth1: boothFront(1), booth2: boothFront(2),
@@ -21,12 +23,25 @@ const NAMES = {
   response: ['Responder Alvarez', 'Responder Morgan'],
   maintenance: ['Maint. Costa', 'Maint. Dubois', 'Maint. Ito', 'Maint. Mbeki', 'Maint. Petrov', 'Maint. Silva'],
   operator: ['Operator Chen', 'Operator Patel', 'Operator Garcia', 'Operator Müller', 'Operator Adeyemi', 'Operator Nakamura', 'Operator Kim', 'Operator Silva'],
+  vendor: ['Vendor Rosa', 'Vendor Theo', 'Vendor Amir', 'Vendor June', 'Vendor Priya', 'Vendor Luis'],
   medic: ['Medic Okafor', 'Medic Lindqvist', 'Medic Haddad', 'Medic Tanaka']
 };
+// Ride operators and vendors; `uniform` adds the lettering, logo, belt and boots on the client.
+const STAFF_UNIFORM = { uniform: 'staff', shirt: PARK_BRAND.gold, shirtStyle: 'short', pants: '#26292e', pantsStyle: 'long', shoes: '#111111', hat: 'cap', accent: PARK_BRAND.gold };
+const facingAvenue = x => x < 0 ? Math.PI / 2 : -Math.PI / 2;
+const VENDOR_POSTS = [
+  // Game vendors stand beside their game.
+  ...FACILITIES.filter(f => f.id === 'game' || f.id === 'sport').map(f => ({ x: f.x, z: f.z + (f.id === 'game' ? -1.5 : 1.5), call: `Step right up to the ${f.label}!` })),
+  // Food staff stand behind their tent's serving counter.
+  ...MIDWAY_FOOD_TENTS.map(t => ({ x: t.x - Math.sign(t.x) * 1.58, z: t.z - Math.sign(t.x) * 2.3, call: `Welcome to ${t.name}!` })),
+  // The souvenir shop is a solid kiosk, so its clerk stands out front.
+  ...MIDWAY_SHOPS.filter(s => s.name === 'Park Souvenirs').map(s => ({ x: s.x - Math.sign(s.x) * 2.4, z: s.z - 0.9, call: `Welcome to ${s.name}!` }))
+];
 const LOOKS = {
   security: { skin: '#c68863', hair: '#111111', shirt: '#1d3557', pants: '#0b132b', vest: '#ffd400' },
   maintenance: { skin: '#d9a07a', hair: '#2b2118', shirt: '#ff8c00', pants: '#3b4a5a', vest: '#c6ff00', hat: '#ffd400' },
-  operator: { skin: '#d9a07a', hair: '#2b2118', shirt: '#176b87', pants: '#26384a', vest: '#ffd400', hat: '#f5f5f5' },
+  operator: STAFF_UNIFORM,
+  vendor: STAFF_UNIFORM,
   medic: { skin: '#e0ac8c', hair: '#5a3a1a', shirt: '#f8f9fa', pants: '#2a9d8f', vest: '#e63946' }
 };
 const POSTS = [[0, 26], [RIDES.wheel.x + 4, RIDES.wheel.z + 2], [18, -18]];
@@ -77,6 +92,18 @@ export class World {
     this.stations.forEach((_, i) => this.spawn('medic', 'station', i)); this.spawn('medic', 'roamer');
     this.supplyT = 10; this.emsQueue = []; this.spawnAmbulance(); this.initMaintenance();
     for (let i = 0; i < 8; i++) this.spawn('visitor');
+    VENDOR_POSTS.forEach((post, i) => this.spawnVendor(post, i));
+  }
+
+  spawnVendor({ x, z, call }, index) {
+    const n = this.spawn('vendor', 'stall');
+    Object.assign(n, { name: NAMES.vendor[index], call, x, z, tx: x, tz: z, ry: facingAvenue(x), state: 'attend' });
+  }
+
+  greetAtStall(n) {
+    if (n.cool > 0 || ![...this.players.values()].some(p => dist(n, p) < 4)) return;
+    n.cool = 30;
+    this.speak(n, n.call);
   }
 
   spawnAmbulance() {
@@ -91,7 +118,7 @@ export class World {
     const n = {
       id: this.nextId++, role, name: duty === 'plainclothes' ? pick(NAMES.visitor) : duty === 'supervisor' ? 'Sgt. Alvarez' : duty === 'response' ? NAMES.response[this.npcs.filter(o => o.duty === 'response').length % NAMES.response.length] : role === 'medic' ? NAMES.medic[this.npcs.filter(o => o.role === 'medic').length % 4] : role === 'maintenance' ? NAMES.maintenance[(this.maintCount = (this.maintCount || 0) + 1) % 6] : pick(NAMES[role]),
       spd: rnd(0.85, 1.15), station, kit: KIT, duty, post: duty === 'guard' ? POSTS[this.npcs.filter(o => o.duty === 'guard').length % POSTS.length] : null, senseT: 0,
-      look: randomLook(duty === 'plainclothes' ? {} : duty === 'supervisor' ? { ...LOOKS.security, vest: '#ff6b00' } : duty === 'response' ? { ...LOOKS.security, vest: '#ffb000' } : LOOKS[role] || {}, role === 'visitor' || duty === 'plainclothes'), x: x + rnd(-4, 4), z: z + rnd(-2, 2), ry: 0,
+      look: randomLook(duty === 'plainclothes' ? {} : duty === 'supervisor' ? { ...LOOKS.security, vest: '#ff6b00' } : duty === 'response' ? { ...LOOKS.security, vest: '#ffb000' } : LOOKS[role] === STAFF_UNIFORM ? { ...STAFF_UNIFORM, hairStyle: pick(['short', 'bald']) /* keeps the cap and back lettering clear */ } : LOOKS[role] || {}, role === 'visitor' || duty === 'plainclothes'), x: x + rnd(-4, 4), z: z + rnd(-2, 2), ry: 0,
       state: 'idle', tx: 0, tz: 0, wait: rnd(0, 3), target: null, down: false, say: '', sayT: 0, mood: role === 'visitor' ? 'happy' : 'neutral', cool: 0, pi: Math.floor(Math.random() * PATROL.length)
     };
     this.npcs.push(n); return n;
@@ -280,6 +307,7 @@ export class World {
       else if (n.role === 'maintenance' && n.rideInspectionKey) this.rideInspector(n, dt);
       else if (n.role === 'maintenance') this.maintenance(n, dt);
       else if (n.role === 'operator') this.rideOperator(n, dt);
+      else if (n.role === 'vendor') this.greetAtStall(n);
       else this.visitor(n, dt, downed, night);
       this.move(n, dt);
     }

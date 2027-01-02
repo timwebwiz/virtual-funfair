@@ -7,6 +7,8 @@ import { createShopModels, setShopModels } from '../public/shop-models.js';
 import { buildAvatar } from '../public/avatar.js';
 import { SHOP_ITEMS } from '../public/shop-catalog.js';
 import { createAccounts } from '../accounts.js';
+import { World } from '../npc.js';
+import { Box3, Vector3 } from 'three';
 
 const origin = 'http://localhost:3000';
 
@@ -28,6 +30,26 @@ test('AngelScript tailors the shirt to each avatar and models every item', async
     assert.ok(chest.width > 0.22 * shoulders && chest.width < 0.22 * shoulders + 0.03, 'shirt clears the torso closely');
   }
   for (const item of SHOP_ITEMS.filter(entry => entry.model)) assert.ok(models.item(item.model).length > 4, item.id);
+});
+
+test('ride operators and all vendors wear the AngelScript staff uniform', async () => {
+  const runtime = await createRuntime({ wasmBinary: fs.readFileSync(new URL('../public/angelscript-runtime.wasm', import.meta.url)) });
+  setShopModels(createShopModels(runtime, fs.readFileSync(new URL('../public/shop-models.as', import.meta.url), 'utf8')));
+  const staff = new World(new Map(), () => {}).roster().filter(npc => npc.role === 'operator' || npc.role === 'vendor');
+  assert.equal(staff.filter(npc => npc.role === 'vendor').length, 6); // two games, three food tents, souvenirs
+  for (const { look } of staff) {
+    const person = buildAvatar(look);
+    const count = name => person.getObjectsByProperty('name', name).length;
+    for (const name of ['staffShirt', 'staffShirtLogo', 'staffShirtLettering', 'staffCap', 'staffCapSlogan', 'staffBelt', 'staffBoot']) {
+      assert.ok(count(name), name);
+    }
+    person.updateMatrixWorld(true);
+    const centre = name => new Box3().setFromObject(person.getObjectByName(name)).getCenter(new Vector3());
+    assert.ok(centre('staffShirtLogo').z > 0.15, 'logo is on the front');
+    assert.ok(centre('staffShirtLettering').z < -0.15, '"Staff" is on the back');
+    assert.ok(centre('staffCapSlogan').z > 0.15, 'slogan is on the front of the cap');
+    assert.ok(Math.abs(new Box3().setFromObject(person).min.y) < 0.02, 'boots stand on the ground');
+  }
 });
 
 test('vendor purchases need sign-in, charge the set token price and record ownership', async t => {
